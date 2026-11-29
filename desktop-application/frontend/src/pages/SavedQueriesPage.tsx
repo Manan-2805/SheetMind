@@ -310,13 +310,13 @@ export function SavedQueriesPage() {
                     className="desktop-list-row w-full items-stretch"
                     data-selected={isActive}
                   >
-                    <div className="flex flex-col gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
                       {isEditing ? (
                         <div className="flex items-center gap-2">
                           <input
                             value={editingLabel}
                             onChange={(e) => setEditingLabel(e.target.value)}
-                            className="w-full rounded-lg px-2 py-1 text-sm outline-none"
+                            className="min-w-0 flex-1 rounded-lg px-2 py-1 text-sm outline-none"
                             style={{
                               backgroundColor: "var(--color-bg-hover)",
                               border: "1px solid var(--color-border-subtle)",
@@ -325,14 +325,14 @@ export function SavedQueriesPage() {
                           />
                           <button
                             onClick={() => confirmRename(query)}
-                            className="rounded p-1.5"
+                            className="shrink-0 rounded p-1.5"
                             style={{ backgroundColor: "var(--color-accent)", color: "#fff" }}
                           >
                             <Check size={12} />
                           </button>
                           <button
                             onClick={cancelRename}
-                            className="rounded p-1.5"
+                            className="shrink-0 rounded p-1.5"
                             style={{
                               border: "1px solid var(--color-border-default)",
                               color: "var(--color-text-secondary)",
@@ -347,7 +347,7 @@ export function SavedQueriesPage() {
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() => handleToggleFavorite(query)}
-                                className="rounded-full p-1 -ml-1"
+                                className="-ml-1 shrink-0 rounded-full p-1"
                                 style={{
                                   color: query.is_favorite
                                     ? "var(--color-accent)"
@@ -367,7 +367,7 @@ export function SavedQueriesPage() {
                               </p>
                             </div>
                             <p
-                              className="desktop-list-meta mt-1 break-words"
+                              className="desktop-list-meta mt-1 [overflow-wrap:anywhere]"
                               style={{
                                 color: "var(--color-text-secondary)",
                                 display: "-webkit-box",

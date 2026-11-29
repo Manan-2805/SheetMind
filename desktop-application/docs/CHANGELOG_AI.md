@@ -39,3 +39,4 @@
 - Add named provider profiles with separate credentials, activation, editing, and connection tests from Settings.
 - Carry clear glass across desktop pages with stronger theme-colored edges, high-contrast navigation, shared list styles, and one date and time format.
 - Theme the Excel grid and revision selector, add workbook search, and make the active workbook follow the route so Back closes it in one click.
+- Keep long saved-query labels and inline rename controls within the sidebar width.
