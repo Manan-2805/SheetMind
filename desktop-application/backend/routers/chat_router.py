@@ -8,14 +8,16 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from models import chat_models
+from models import chat_models, chat_source_models
 from schemas.artifact_schemas import ArtifactExportResponse
 from schemas.chat_schemas import (
     ChatMessageResponse,
     ChatSessionCreate,
     ChatSessionResponse,
     ChatSessionUpdate,
+    ChatSourcesUpdate,
     ResultTable,
+    SavedChatSources,
     SendMessageRequest,
 )
 from services import chart_service
@@ -100,7 +102,26 @@ def create_chat_session(
     body: ChatSessionCreate = ChatSessionCreate(),
 ) -> ChatSessionResponse:
     """Execute the create_chat_session operation."""
-    return chat_models.create_session(body.title)
+    return chat_models.create_session(body.title, body.source_sheet_ids)
+
+
+@router.get("/sessions/{session_id}/sources", response_model=SavedChatSources)
+def get_chat_sources(session_id: str) -> SavedChatSources:
+    """Return the conversation's selected sheets."""
+    try:
+        sheets = chat_source_models.get_chat_sources(session_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return SavedChatSources(sheet_ids=sheets)
+
+
+@router.put("/sessions/{session_id}/sources", response_model=SavedChatSources)
+def set_chat_sources(session_id: str, body: ChatSourcesUpdate) -> SavedChatSources:
+    """Save sources for future turns in the conversation."""
+    sheets = chat_source_models.set_chat_sources(session_id, body.sheet_ids)
+    if sheets is None:
+        raise HTTPException(404, "Chat session not found.")
+    return SavedChatSources(sheet_ids=sheets)
 
 
 @router.get(

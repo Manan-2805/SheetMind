@@ -2,17 +2,19 @@ import { Eye, EyeOff, RefreshCw, Save, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  activateProvider,
   clearChatHistory,
   deleteAllFiles,
   getOllamaModels,
   getSettings,
+  saveProvider,
   testLLM,
   updateSettings,
 } from "@/api/settingsApi";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useTheme } from "@/hooks/useTheme";
 import { useToast } from "@/hooks/useToast";
-import type { LLMProvider, Theme } from "@/types/Settings";
+import type { LLMProvider, ProviderProfile, Theme } from "@/types/Settings";
 
 function parseTestErrorMessage(raw: string): string {
   // Try to extract message from Python openai error format:
@@ -104,6 +106,11 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const hasFetchedRef = useRef(false);
 
+  const [profiles, setProfiles] = useState<ProviderProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [providerName, setProviderName] = useState("");
+  const [isSavingProvider, setIsSavingProvider] = useState(false);
   const [llmProvider, setLlmProvider] = useState<LLMProvider>("openai");
   const [apiKey, setApiKey] = useState("");
   const [apiKeySet, setApiKeySet] = useState(false);
@@ -141,6 +148,91 @@ export function SettingsPage() {
     }
   };
 
+  const selectProfile = (profile: ProviderProfile) => {
+    setEditingProfileId(profile.id);
+    setProviderName(profile.name);
+    setLlmProvider(profile.provider);
+    setApiKey("");
+    setApiKeySet(profile.api_key_set);
+    setTestStatus(null);
+    if (profile.provider === "openai") {
+      setProviderUrl(profile.url);
+      setSavedProviderUrl(profile.url);
+      setOpenaiModel(profile.model);
+      setOpenaiMaxTokens(profile.max_input_tokens);
+    } else {
+      setOllamaUrl(profile.url);
+      setOllamaSelectedModel(profile.model);
+      setOllamaModels([]);
+      setOllamaMaxTokens(profile.max_input_tokens);
+    }
+  };
+
+  const startProvider = () => {
+    setEditingProfileId(null);
+    setProviderName("");
+    setApiKey("");
+    setApiKeySet(false);
+    setTestStatus(null);
+    setProviderUrl("https://api.openai.com/v1");
+    setSavedProviderUrl("");
+    setOpenaiModel("");
+    setOllamaUrl("http://localhost:11434");
+    setOllamaSelectedModel("");
+    setOllamaModels([]);
+  };
+
+  const handleProviderSave = async () => {
+    setIsSavingProvider(true);
+    try {
+      const saved = await saveProvider(
+        {
+          name: providerName,
+          provider: llmProvider,
+          url: llmProvider === "openai" ? providerUrl : ollamaUrl,
+          model: llmProvider === "openai" ? openaiModel : ollamaSelectedModel,
+          api_key: apiKey,
+          max_input_tokens: llmProvider === "openai" ? openaiMaxTokens : ollamaMaxTokens,
+        },
+        editingProfileId ?? undefined
+      );
+      setProfiles(saved.provider_profiles);
+      setActiveProfileId(saved.active_provider_id);
+      const updated = editingProfileId
+        ? saved.provider_profiles.find((profile) => profile.id === editingProfileId)
+        : saved.provider_profiles.at(-1);
+      if (updated) selectProfile(updated);
+      addToast({ type: "success", title: "Provider saved" });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Provider could not be saved",
+        description: (error as { message?: string }).message,
+      });
+    } finally {
+      setIsSavingProvider(false);
+    }
+  };
+
+  const handleProviderActivate = async (profile: ProviderProfile) => {
+    setIsSavingProvider(true);
+    try {
+      const saved = await activateProvider(profile.id);
+      setProfiles(saved.provider_profiles);
+      setActiveProfileId(saved.active_provider_id);
+      selectProfile(profile);
+      addToast({ type: "success", title: `Using ${profile.name}` });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Could not switch providers",
+        description: (error as { message?: string }).message,
+      });
+    } finally {
+      setIsSavingProvider(false);
+    }
+  };
+
   useEffect(() => {
     if (hasFetchedRef.current) return;
     hasFetchedRef.current = true;
@@ -160,6 +252,13 @@ export function SettingsPage() {
         setAutoSqlRetry(s.auto_sql_retry !== undefined ? s.auto_sql_retry : true);
         setAutoSqlRetryMax(s.auto_sql_retry_max !== undefined ? s.auto_sql_retry_max : 3);
         setAutoChartDisplay(s.auto_chart_display !== undefined ? s.auto_chart_display : false);
+        setProfiles(s.provider_profiles);
+        setActiveProfileId(s.active_provider_id);
+        const active = s.provider_profiles.find((profile) => profile.id === s.active_provider_id);
+        if (active) {
+          setEditingProfileId(active.id);
+          setProviderName(active.name);
+        }
       })
       .catch((err: { message?: string }) => {
         addToast({ type: "error", title: "Error", description: err.message });
@@ -177,6 +276,7 @@ export function SettingsPage() {
         api_key: llmProvider === "openai" ? apiKey : undefined,
         url: llmProvider === "openai" ? providerUrl : ollamaUrl,
         model: llmProvider === "openai" ? openaiModel : undefined,
+        profile_id: editingProfileId ?? "new",
       });
 
       if (res.success) {
@@ -200,28 +300,17 @@ export function SettingsPage() {
     try {
       const saved = await updateSettings({
         theme,
-        llm_provider: llmProvider,
-        openai: {
-          api_key: apiKey.trim(),
-          base_url: providerUrl,
-          model: openaiModel.trim(),
-          max_input_tokens: openaiMaxTokens,
-        },
-        ollama: { url: ollamaUrl, model: ollamaSelectedModel, max_input_tokens: ollamaMaxTokens },
         result_row_limit: resultRowLimit,
         auto_sql_retry: autoSqlRetry,
         auto_sql_retry_max: autoSqlRetryMax,
         auto_chart_display: autoChartDisplay,
       });
-      setApiKey("");
-      setApiKeySet(saved.openai.api_key_set);
-      setProviderUrl(saved.openai.base_url);
-      setSavedProviderUrl(saved.openai.base_url);
-      setOpenaiModel(saved.openai.model);
+      setProfiles(saved.provider_profiles);
+      setActiveProfileId(saved.active_provider_id);
       addToast({
         type: "success",
         title: "Settings Saved",
-        description: "All changes have been persisted.",
+        description: "Appearance and query preferences saved.",
       });
     } catch (err: unknown) {
       const e = err as { message?: string };
@@ -232,10 +321,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div
-      className="flex h-full flex-col overflow-hidden"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col overflow-hidden">
       <header
         className="flex shrink-0 items-center justify-between border-b px-8 py-5"
         style={{ borderColor: "var(--color-border-default)" }}
@@ -273,13 +359,7 @@ export function SettingsPage() {
             >
               Appearance
             </h3>
-            <div
-              className="rounded-2xl p-6 space-y-6"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                border: "1px solid var(--color-border-default)",
-              }}
-            >
+            <div className="desktop-glass rounded-2xl p-6 space-y-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-body-em" style={{ color: "var(--color-text-primary)" }}>
@@ -321,13 +401,76 @@ export function SettingsPage() {
             >
               AI Provider
             </h3>
-            <div
-              className="rounded-2xl p-6 space-y-6"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                border: "1px solid var(--color-border-default)",
-              }}
-            >
+            <div className="desktop-glass rounded-2xl p-6 space-y-6">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="text-panel-heading">Saved providers</h4>
+                  <button
+                    type="button"
+                    className="desktop-list-action"
+                    disabled={isSavingProvider}
+                    onClick={startProvider}
+                  >
+                    New provider
+                  </button>
+                </div>
+                {profiles.length ? (
+                  <ul className="grid gap-1.5">
+                    {profiles.map((profile) => (
+                      <li
+                        key={profile.id}
+                        className="desktop-list-row"
+                        data-selected={profile.id === editingProfileId}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="desktop-list-title" title={profile.name}>
+                            {profile.name}
+                          </p>
+                          <p className="desktop-list-meta truncate" title={profile.model}>
+                            {profile.model}
+                            {profile.id === activeProfileId ? " · Active" : ""}
+                          </p>
+                        </div>
+                        <div className="desktop-list-actions">
+                          <button
+                            type="button"
+                            className="desktop-list-action"
+                            disabled={isSavingProvider}
+                            onClick={() => selectProfile(profile)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="desktop-list-action"
+                            disabled={isSavingProvider || profile.id === activeProfileId}
+                            onClick={() => void handleProviderActivate(profile)}
+                          >
+                            Use
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="desktop-list-meta">Save a provider to start querying your data.</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="provider-name" className="mb-2 block text-ui-label">
+                  Provider name
+                </label>
+                <input
+                  id="provider-name"
+                  className="desktop-field w-full"
+                  type="text"
+                  maxLength={80}
+                  value={providerName}
+                  onChange={(event) => setProviderName(event.target.value)}
+                  placeholder="My provider"
+                />
+              </div>
               <div>
                 <label
                   className="text-ui-label mb-2 block"
@@ -499,6 +642,10 @@ export function SettingsPage() {
                         }}
                       >
                         <option value="">Select a model</option>
+                        {ollamaSelectedModel &&
+                          !ollamaModels.some((model) => model.name === ollamaSelectedModel) && (
+                            <option value={ollamaSelectedModel}>{ollamaSelectedModel}</option>
+                          )}
                         {ollamaModels.map((m) => (
                           <option key={m.name} value={m.name}>
                             {m.name}
@@ -531,6 +678,19 @@ export function SettingsPage() {
 
               <div className="flex flex-col gap-3 pt-2">
                 <button
+                  type="button"
+                  onClick={() => void handleProviderSave()}
+                  disabled={
+                    isSavingProvider ||
+                    !providerName.trim() ||
+                    !(llmProvider === "openai" ? openaiModel.trim() : ollamaSelectedModel.trim())
+                  }
+                  className="rounded-xl bg-accent px-4 py-2.5 text-body font-medium text-white disabled:opacity-50"
+                >
+                  {isSavingProvider ? "Saving…" : "Save provider"}
+                </button>
+                <button
+                  type="button"
                   onClick={handleTestConnection}
                   disabled={isTesting}
                   className="flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold transition-all active:scale-[0.99]"

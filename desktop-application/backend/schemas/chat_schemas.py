@@ -80,6 +80,19 @@ class ChatSessionCreate(BaseModel):
     """Schema or class representation for ChatSessionCreate."""
 
     title: str | None = None
+    source_sheet_ids: list[str] | None = None
+
+
+class SavedChatSources(BaseModel):
+    """The sheet IDs available to a conversation."""
+
+    sheet_ids: list[str] | None
+
+
+class ChatSourcesUpdate(BaseModel):
+    """Request to choose the sheets available in future chat turns."""
+
+    sheet_ids: list[str]
 
 
 class ChatSessionUpdate(BaseModel):

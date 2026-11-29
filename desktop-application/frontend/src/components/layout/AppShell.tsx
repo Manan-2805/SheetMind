@@ -54,6 +54,8 @@ export function AppShell() {
     isLoadingMessages,
     isSending,
     stopGeneration,
+    sourceSheetIds,
+    updateChatSources,
     loadSessions,
     selectSession,
     startNewChat,
@@ -132,8 +134,8 @@ export function AppShell() {
   );
 
   const handleChatSent = useCallback(
-    async (content: string, files?: string[]) => {
-      await sendChatMessage(content, files);
+    async (content: string, files?: string[], sourceIds?: string[]) => {
+      await sendChatMessage(content, files, sourceIds);
     },
     [sendChatMessage]
   );
@@ -196,6 +198,8 @@ export function AppShell() {
                     isLoadingMessages={isLoadingMessages}
                     isSending={isSending}
                     stopGeneration={stopGeneration}
+                    sourceSheetIds={sourceSheetIds}
+                    onUpdateSources={updateChatSources}
                     sendError={sendError}
                     sendChatMessage={handleChatSent}
                     loadSessions={loadSessions}
@@ -221,6 +225,8 @@ export function AppShell() {
                     isLoadingMessages={false}
                     isSending={isSending}
                     stopGeneration={stopGeneration}
+                    sourceSheetIds={sourceSheetIds}
+                    onUpdateSources={updateChatSources}
                     sendError={sendError}
                     sendChatMessage={handleChatSent}
                     loadSessions={loadSessions}

@@ -4,7 +4,7 @@ from ipaddress import ip_address
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 
@@ -62,6 +62,55 @@ class OllamaSettingsSchema(BaseModel):
     max_input_tokens: int = 3000
 
 
+class ProviderFields(BaseModel):
+    """A named OpenAI-compatible or Ollama configuration."""
+
+    name: str = Field(max_length=80)
+    provider: Literal["openai", "ollama"]
+    url: str
+    model: str = Field(max_length=200)
+    api_key: str = ""
+    max_input_tokens: int = Field(ge=1)
+
+
+class ProviderProfileDraft(ProviderFields):
+    """Validate changes to a saved connection."""
+
+    @model_validator(mode="after")
+    def normalize(self) -> "ProviderProfileDraft":
+        """Trim labels and validate the address used by this provider."""
+        self.api_key = self.api_key.strip()
+        self.name = self.name.strip()
+        self.model = self.model.strip()
+        self.url = self.url.strip().rstrip("/")
+        if not self.name or not self.model:
+            raise ValueError("Enter a provider name and model.")
+        if self.provider == "openai":
+            self.url = normalize_provider_url(self.url)
+        else:
+            parts = urlsplit(self.url)
+            has_credentials = parts.username is not None or parts.password is not None
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.port == 0:
+                raise ValueError("Enter a valid Ollama HTTP or HTTPS URL.")
+            if has_credentials or parts.query or parts.fragment:
+                raise ValueError("Enter an Ollama HTTP or HTTPS URL without credentials.")
+            self.api_key = ""
+        return self
+
+
+class ProviderProfile(ProviderFields):
+    """A stored provider with a stable identifier."""
+
+    id: str
+
+
+class PublicProviderProfile(ProviderProfile):
+    """The provider list exposes only credential presence."""
+
+    api_key: str = Field(default="", exclude=True)
+    api_key_set: bool = False
+
+
 class SettingsResponse(BaseModel):
     """Schema or class representation for SettingsResponse."""
 
@@ -75,18 +124,27 @@ class SettingsResponse(BaseModel):
     auto_sql_retry: bool = True
     auto_sql_retry_max: int = 3
     auto_chart_display: bool = False
+    provider_profiles: list[ProviderProfile] = Field(default_factory=list)
+    active_provider_id: str | None = None
 
 
 class PublicSettingsResponse(SettingsResponse):
     """Settings response that serializes OpenAI configuration without its key."""
 
     openai: PublicOpenAISettings = PublicOpenAISettings()
+    provider_profiles: list[PublicProviderProfile] = Field(default_factory=list)
 
     @classmethod
     def from_stored(cls, settings: SettingsResponse) -> "PublicSettingsResponse":
         """Construct public settings without copying the stored secret."""
-        data = settings.model_dump(exclude={"openai": {"api_key"}})
+        data = settings.model_dump(
+            exclude={"openai": {"api_key"}, "provider_profiles": {"__all__": {"api_key"}}}
+        )
         data["openai"]["api_key_set"] = bool(settings.openai.api_key)
+        for profile, public in zip(
+            settings.provider_profiles, data["provider_profiles"], strict=True
+        ):
+            public["api_key_set"] = bool(profile.api_key)
         return cls.model_validate(data)
 
 
@@ -127,6 +185,7 @@ class TestLLMRequest(BaseModel):
     api_key: str | None = None
     url: str | None = None
     model: str | None = None
+    profile_id: str | None = None
 
 
 class PullModelRequest(BaseModel):

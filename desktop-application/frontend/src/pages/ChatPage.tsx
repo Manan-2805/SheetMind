@@ -6,12 +6,15 @@ import { createSavedQuery, generateLabel } from "@/api/savedQueriesApi";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { ChatMessage } from "@/components/chat/ChatMessage";
+import { ChatSourcesPicker } from "@/components/chat/ChatSourcesPicker";
 import { FeedbackModal } from "@/components/chat/FeedbackModal";
 import { RegenerateModal } from "@/components/chat/RegenerateModal";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonChatMessage } from "@/components/skeletons/SkeletonChatMessage";
 import { useToast } from "@/hooks/useToast";
+import { websocketService } from "@/services/websocketService";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
+import type { DataSource } from "@/types/DataSource";
 
 interface ChatPageProps {
   messages: ChatMessageType[];
@@ -19,7 +22,9 @@ interface ChatPageProps {
   isSending: boolean;
   stopGeneration: () => void;
   sendError: string | null;
-  sendChatMessage: (content: string, files?: string[]) => Promise<void>;
+  sendChatMessage: (content: string, files?: string[], sources?: string[]) => Promise<void>;
+  sourceSheetIds: string[] | null;
+  onUpdateSources: (ids: string[]) => Promise<void>;
   loadSessions: () => Promise<void>;
   startNewChat: () => void | Promise<unknown>;
   activeSessionId: string | null;
@@ -45,6 +50,8 @@ export function ChatPage({
   stopGeneration,
   sendError,
   sendChatMessage,
+  sourceSheetIds,
+  onUpdateSources,
   loadSessions,
   activeSessionId,
   onUpdateMessage,
@@ -59,7 +66,7 @@ export function ChatPage({
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const isFirstLoad = useRef(true);
-  const [hasFiles, setHasFiles] = useState<boolean | null>(null);
+  const [sourceFiles, setSourceFiles] = useState<DataSource[] | null>(null);
   const [sqlModal, setSqlModal] = useState<{ sql: string } | null>(null);
   const [saveModal, setSaveModal] = useState<SaveQueryState | null>(null);
   const [saveLabel, setSaveLabel] = useState("");
@@ -79,18 +86,26 @@ export function ChatPage({
   const { addToast } = useToast();
 
   useEffect(() => {
-    let isMounted = true;
-    getDataSources()
-      .then((sources) => {
-        if (isMounted) setHasFiles(sources && sources.length > 0);
-      })
-      .catch(() => {
-        if (isMounted) setHasFiles(false);
-      });
-    return () => {
-      isMounted = false;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      try {
+        const sources = await getDataSources();
+        if (current === request)
+          setSourceFiles(sources.filter((source) => source.status === "completed"));
+      } catch {
+        if (current === request) setSourceFiles((previous) => previous ?? []);
+      }
     };
-  }, [activeSessionId]);
+    void refresh();
+    const unsubscribe = websocketService.addListener((payload) => {
+      if (payload.type === "status_update") void refresh();
+    });
+    return () => {
+      request += 1;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstLoad.current) {
@@ -113,10 +128,17 @@ export function ChatPage({
     return () => clearTimeout(timer);
   }, [messages, isLoadingMessages]);
 
+  const availableSheetIds = (sourceFiles ?? []).flatMap((source) =>
+    source.sheets.map((sheet) => sheet.id)
+  );
+  const selectedSheets = sourceSheetIds
+    ? availableSheetIds.filter((id) => sourceSheetIds.includes(id))
+    : availableSheetIds;
+
   const handleSend = async (text: string, files: string[]) => {
     if (!text || isSending) return;
     setInputValue("");
-    await sendChatMessage(text, files);
+    await sendChatMessage(text, files, selectedSheets);
   };
 
   const handleSuggestion = (text: string) => {
@@ -473,38 +495,29 @@ export function ChatPage({
         )}
 
         <div className="mx-auto w-full max-w-3xl px-6 pb-4">
-          {hasFiles === false ? (
+          <ChatSourcesPicker
+            files={sourceFiles ?? []}
+            selected={selectedSheets}
+            disabled={isSending || isLoadingMessages || sourceFiles === null}
+            onApply={onUpdateSources}
+          />
+          {sendError && (
             <div
-              className="p-4 rounded-lg text-center text-ui-label"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                color: "var(--color-text-tertiary)",
-                border: "1px solid var(--color-border-subtle)",
-              }}
+              role="alert"
+              className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
             >
-              No data sources found. Please upload a file in the Data Sources page before chatting.
+              {sendError}
             </div>
-          ) : (
-            <>
-              {sendError && (
-                <div
-                  role="alert"
-                  className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
-                >
-                  {sendError}
-                </div>
-              )}
-              <ChatInput
-                value={inputValue}
-                onChange={setInputValue}
-                onSend={handleSend}
-                isLoading={isSending || hasFiles === null}
-                onStop={isSending ? stopGeneration : undefined}
-                followups={followups}
-                onFollowupClick={onFollowupClick}
-              />
-            </>
           )}
+          <ChatInput
+            value={inputValue}
+            onChange={setInputValue}
+            onSend={handleSend}
+            isLoading={isSending || isLoadingMessages || sourceFiles === null}
+            onStop={isSending ? stopGeneration : undefined}
+            followups={followups}
+            onFollowupClick={onFollowupClick}
+          />
         </div>
       </div>
 

@@ -64,7 +64,9 @@ def _table_references(conn: duckdb.DuckDBPyConnection, sql: str, ast: dict) -> s
     return conn.get_table_names(sql, qualified=True)
 
 
-def _validated_sql(conn: duckdb.DuckDBPyConnection, sql: str) -> str:
+def _validated_sql(
+    conn: duckdb.DuckDBPyConnection, sql: str, allowed_tables: set[str] | None
+) -> str:
     statements = conn.extract_statements(sql)
     if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
         raise ValueError("Exactly one SELECT statement is required")
@@ -77,17 +79,24 @@ def _validated_sql(conn: duckdb.DuckDBPyConnection, sql: str) -> str:
 
     catalog = conn.execute("SELECT current_database()").fetchone()[0].lower()
     imported_names = set()
+    selected_names = set()
     for (name,) in conn.execute(
         "SELECT table_name FROM excel_sheets WHERE starts_with(lower(table_name), 'file_')"
     ).fetchall():
         lower_name = name.lower()
-        imported_names.update({lower_name, f"main.{lower_name}", f"{catalog}.main.{lower_name}"})
+        names = {lower_name, f"main.{lower_name}", f"{catalog}.main.{lower_name}"}
+        imported_names.update(names)
+        if allowed_tables is not None and name in allowed_tables:
+            selected_names.update(names)
     referenced = {name.lower() for name in _table_references(conn, sql, ast)}
     if not referenced.issubset(imported_names):
         raise ValueError(
             "SELECT queries may only reference imported data tables. "
             "Use the exact DuckDB table name (file_...) from the schema."
         )
+
+    if allowed_tables is not None and not referenced.issubset(selected_names):
+        raise ValueError("SELECT queries may only reference the selected chat sources.")
 
     return conn.execute("SELECT json_deserialize_sql(?)", [serialized]).fetchone()[0]
 
@@ -104,10 +113,12 @@ def _result_value(value: Any) -> Any:
     return value
 
 
-def _read_page(conn: duckdb.DuckDBPyConnection, sql: str, page: int, size: int) -> ResultTable:
+def _read_page(
+    conn: duckdb.DuckDBPyConnection, sql: str, page: int, size: int, allowed_tables: set[str] | None
+) -> ResultTable:
     with conn:
         conn.execute("BEGIN TRANSACTION")
-        query = _validated_sql(conn, sql)
+        query = _validated_sql(conn, sql, allowed_tables)
         wrapped = f"FROM ({query}) AS sheetmind_results"
         total_rows = conn.execute(f"SELECT count(*) {wrapped}").fetchone()[0]
         total_pages = max(1, (total_rows + size - 1) // size)
@@ -135,10 +146,12 @@ def _start_query(
     row_limit: int,
     page: int = 1,
     page_size: int | None = None,
+    *,
+    allowed_tables: set[str] | None = None,
 ) -> tuple[Future[ResultTable], duckdb.DuckDBPyConnection]:
     size = max(1, min(row_limit, page_size if page_size is not None else row_limit))
     cursor = conn.cursor()
-    return _QUERY_WORKERS.submit(_read_page, cursor, sql, page, size), cursor
+    return _QUERY_WORKERS.submit(_read_page, cursor, sql, page, size, allowed_tables), cursor
 
 
 def _interrupt(future: Future[ResultTable], cursor: duckdb.DuckDBPyConnection) -> None:
@@ -154,9 +167,13 @@ def run_user_query(
     row_limit: int,
     page: int = 1,
     page_size: int | None = None,
+    *,
+    allowed_tables: set[str] | None = None,
 ) -> ResultTable:
     """Run one validated SELECT and return a counted page capped by user settings."""
-    future, cursor = _start_query(conn, sql, row_limit, page, page_size)
+    future, cursor = _start_query(
+        conn, sql, row_limit, page, page_size, allowed_tables=allowed_tables
+    )
     try:
         return future.result(timeout=QUERY_TIMEOUT_SECONDS)
     except TimeoutError as exc:
@@ -166,9 +183,15 @@ def run_user_query(
         raise ValueError(f"SQL execution failed: {exc}") from exc
 
 
-async def run_chat_query(conn: duckdb.DuckDBPyConnection, sql: str, row_limit: int) -> ResultTable:
+async def run_chat_query(
+    conn: duckdb.DuckDBPyConnection,
+    sql: str,
+    row_limit: int,
+    *,
+    allowed_tables: set[str] | None = None,
+) -> ResultTable:
     """Run the same guard with cancellation tied to the active chat request."""
-    future, cursor = _start_query(conn, sql, row_limit)
+    future, cursor = _start_query(conn, sql, row_limit, allowed_tables=allowed_tables)
     wrapped = asyncio.wrap_future(future)
     try:
         done, _ = await asyncio.wait((wrapped,), timeout=QUERY_TIMEOUT_SECONDS)

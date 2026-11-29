@@ -5,9 +5,11 @@ import {
   createSession,
   deleteMessageBranch,
   editMessage,
+  getChatSources,
   getMessages,
   getSessions,
   regenerateMessage,
+  saveChatSources,
   sendMessage,
 } from "@/api/chatApi";
 import { useToast } from "@/hooks/useToast";
@@ -21,6 +23,7 @@ export function useChat() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sourceSheetIds, setSourceSheetIds] = useState<string[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
@@ -93,12 +96,19 @@ export function useChat() {
 
   const selectSession = useCallback(
     async (sessionId: string) => {
+      activeSessionIdRef.current = sessionId;
       setActiveSessionId(sessionId);
+      setSourceSheetIds(null);
       setMessages([]);
       setIsLoadingMessages(true);
       try {
-        const data = await getMessages(sessionId);
+        const [data, sources] = await Promise.all([
+          getMessages(sessionId),
+          getChatSources(sessionId),
+        ]);
+        if (activeSessionIdRef.current !== sessionId) return;
         setMessages(data);
+        setSourceSheetIds(sources);
         const lastMsg = data[data.length - 1];
         if (lastMsg?.role === "assistant" && lastMsg.followups) {
           setFollowups(lastMsg.followups);
@@ -113,20 +123,37 @@ export function useChat() {
           description: e?.message ?? "Failed to load messages",
         });
       } finally {
-        setIsLoadingMessages(false);
+        if (activeSessionIdRef.current === sessionId) setIsLoadingMessages(false);
       }
     },
     [addToast]
   );
 
   const startNewChat = useCallback(() => {
+    activeSessionIdRef.current = null;
     setActiveSessionId(null);
+    setSourceSheetIds(null);
+    setIsLoadingMessages(false);
     setMessages([]);
     setFollowups([]);
   }, []);
 
+  const updateChatSources = useCallback(
+    async (ids: string[]) => {
+      try {
+        const saved = activeSessionId ? await saveChatSources(activeSessionId, ids) : ids;
+        if (activeSessionIdRef.current === activeSessionId) setSourceSheetIds(saved);
+      } catch (error) {
+        const message = (error as { message?: string })?.message;
+        addToast({ type: "error", title: "Could not save chat sources", description: message });
+        throw error;
+      }
+    },
+    [activeSessionId, addToast]
+  );
+
   const sendChatMessage = useCallback(
-    async (content: string, referencedFiles: string[] = []) => {
+    async (content: string, referencedFiles: string[] = [], initialSources?: string[]) => {
       if (pendingRequest.current) return;
       const controller = new AbortController();
       pendingRequest.current = controller;
@@ -137,10 +164,11 @@ export function useChat() {
 
       if (!sessionId) {
         try {
-          const session = await createSession(controller.signal);
+          const session = await createSession(controller.signal, initialSources);
           setSessions((prev) => [session, ...prev]);
           sessionId = session.id;
           setActiveSessionId(sessionId);
+          setSourceSheetIds(initialSources ?? null);
           isNewSession = true;
         } catch (err: unknown) {
           const e = err as { message?: string };
@@ -182,6 +210,9 @@ export function useChat() {
       }
 
       try {
+        if (!isNewSession && sourceSheetIds === null && initialSources !== undefined) {
+          setSourceSheetIds(await saveChatSources(sessionId, initialSources));
+        }
         const response = await sendMessage(sessionId, content, referencedFiles, controller.signal);
         setSqlRetryStatus(null);
         setMessages((prev) => {
@@ -224,7 +255,7 @@ export function useChat() {
         setIsSending(false);
       }
     },
-    [activeSessionId, navigate]
+    [activeSessionId, navigate, sourceSheetIds]
   );
 
   const deleteMessageBranchHandler = useCallback(
@@ -388,6 +419,8 @@ export function useChat() {
     isLoadingMessages,
     isSending,
     stopGeneration,
+    sourceSheetIds,
+    updateChatSources,
     loadSessions,
     selectSession,
     startNewChat,

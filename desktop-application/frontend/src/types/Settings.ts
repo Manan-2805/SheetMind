@@ -15,6 +15,20 @@ export interface OllamaSettings {
   max_input_tokens: number;
 }
 
+export interface ProviderProfile {
+  id: string;
+  name: string;
+  provider: LLMProvider;
+  url: string;
+  model: string;
+  max_input_tokens: number;
+  api_key_set: boolean;
+}
+
+export type ProviderProfileDraft = Omit<ProviderProfile, "id" | "api_key_set"> & {
+  api_key?: string;
+};
+
 export interface Settings {
   theme: Theme;
   llm_provider: LLMProvider;
@@ -27,9 +41,14 @@ export interface Settings {
   auto_sql_retry: boolean;
   auto_sql_retry_max: number;
   auto_chart_display: boolean;
+  provider_profiles: ProviderProfile[];
+  active_provider_id: string | null;
 }
 
-export type SettingsUpdate = Omit<Partial<Settings>, "openai"> & {
+export type SettingsUpdate = Omit<
+  Partial<Settings>,
+  "openai" | "provider_profiles" | "active_provider_id"
+> & {
   openai?: Omit<OpenAISettings, "api_key_set"> & { api_key?: string };
 };
 
@@ -38,6 +57,7 @@ export interface TestLLMRequest {
   api_key?: string;
   url?: string;
   model?: string;
+  profile_id?: string;
 }
 
 export interface TestLLMResponse {

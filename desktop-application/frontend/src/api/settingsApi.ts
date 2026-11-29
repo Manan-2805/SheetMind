@@ -1,6 +1,7 @@
 import axios, { type AxiosResponse } from "axios";
 
 import type {
+  ProviderProfileDraft,
   PullModelResponse,
   Settings,
   SettingsUpdate,
@@ -41,6 +42,26 @@ export async function updateSettings(data: SettingsUpdate): Promise<Settings> {
   try {
     const res: AxiosResponse<Settings> = await client.put("/settings", data);
     return res.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function saveProvider(draft: ProviderProfileDraft, id?: string): Promise<Settings> {
+  try {
+    const response = id
+      ? await client.put<Settings>(`/settings/providers/${id}`, draft)
+      : await client.post<Settings>("/settings/providers", draft);
+    return response.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function activateProvider(id: string): Promise<Settings> {
+  try {
+    const response = await client.post<Settings>(`/settings/providers/${id}/activate`);
+    return response.data;
   } catch (error) {
     handleError(error);
   }

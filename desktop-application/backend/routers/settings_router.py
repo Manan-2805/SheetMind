@@ -10,14 +10,17 @@ from openai import OpenAIError
 from pydantic import BaseModel
 
 from models.settings_models import (
+    activate_provider_profile,
     clear_chat_history_db,
     delete_all_files_db,
     merge_settings,
+    save_provider_profile,
 )
 from models.settings_models import (
     get_settings as db_get_settings,
 )
 from schemas.settings_schemas import (
+    ProviderProfileDraft,
     PublicSettingsResponse,
     PullModelRequest,
     TestLLMRequest,
@@ -72,6 +75,30 @@ def update_settings(body: UpdateSettingsRequest) -> PublicSettingsResponse:
     return PublicSettingsResponse.from_stored(merge_settings(body))
 
 
+@router.post("/providers", response_model=PublicSettingsResponse)
+def create_provider(body: ProviderProfileDraft) -> PublicSettingsResponse:
+    """Add a named provider configuration."""
+    return PublicSettingsResponse.from_stored(save_provider_profile(body))
+
+
+@router.put("/providers/{profile_id}", response_model=PublicSettingsResponse)
+def update_provider(profile_id: str, body: ProviderProfileDraft) -> PublicSettingsResponse:
+    """Edit a saved provider configuration."""
+    try:
+        return PublicSettingsResponse.from_stored(save_provider_profile(body, profile_id))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/providers/{profile_id}/activate", response_model=PublicSettingsResponse)
+def activate_provider(profile_id: str) -> PublicSettingsResponse:
+    """Use a saved provider for subsequent requests."""
+    try:
+        return PublicSettingsResponse.from_stored(activate_provider_profile(profile_id))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.post("/test-llm", response_model=TestLLMResponse)
 async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
     """Execute the test_llm operation."""
@@ -88,7 +115,13 @@ async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
         else:
             model = (body.model if body.model is not None else settings.openai.model).strip()
             api_key = (body.api_key or "").strip()
-            if not api_key and base_url == settings.openai.base_url:
+            if not api_key and body.profile_id is not None:
+                profile = next(
+                    (p for p in settings.provider_profiles if p.id == body.profile_id), None
+                )
+                if profile and profile.provider == "openai" and profile.url == base_url:
+                    api_key = profile.api_key
+            elif not api_key and base_url == settings.openai.base_url:
                 api_key = settings.openai.api_key
             if not model or not api_key:
                 message = "Enter a model ID and an API key for this provider."
@@ -202,7 +235,7 @@ def delete_all_files() -> DeleteFilesResponse:
 def export_settings() -> Response:
     """Execute the export_settings operation."""
     settings = db_get_settings()
-    data = settings.model_dump()
+    data = settings.model_dump(exclude={"provider_profiles", "active_provider_id"})
     data["openai"]["api_key"] = ""
     content = json.dumps(data, indent=2, default=str)
     return Response(

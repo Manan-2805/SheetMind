@@ -43,12 +43,40 @@ export async function getMessages(sessionId: string): Promise<ChatMessage[]> {
   }
 }
 
-export async function createSession(signal?: AbortSignal): Promise<ChatSession> {
+export async function createSession(
+  signal?: AbortSignal,
+  sourceSheetIds?: string[]
+): Promise<ChatSession> {
   try {
-    const res: AxiosResponse<ChatSession> = await client.post("/chat/sessions", undefined, {
-      signal,
-    });
+    const res: AxiosResponse<ChatSession> = await client.post(
+      "/chat/sessions",
+      { source_sheet_ids: sourceSheetIds },
+      { signal }
+    );
     return res.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function getChatSources(sessionId: string): Promise<string[] | null> {
+  try {
+    const response = await client.get<{ sheet_ids: string[] | null }>(
+      `/chat/sessions/${sessionId}/sources`
+    );
+    return response.data.sheet_ids;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function saveChatSources(sessionId: string, sheetIds: string[]): Promise<string[]> {
+  try {
+    const response = await client.put<{ sheet_ids: string[] }>(
+      `/chat/sessions/${sessionId}/sources`,
+      { sheet_ids: sheetIds }
+    );
+    return response.data.sheet_ids;
   } catch (error) {
     handleError(error);
   }
