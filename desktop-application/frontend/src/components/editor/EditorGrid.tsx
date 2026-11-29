@@ -81,7 +81,6 @@ function buildWorkbookData(sheets: SheetData[], formattingMap: CellFormattingMap
         s: {
           bl: 1, // bold
           ht: 2, // center align
-          bg: { rgb: "F3F4F6" }, // background F3F4F6
         },
       };
     });
@@ -109,8 +108,8 @@ function buildWorkbookData(sheets: SheetData[], formattingMap: CellFormattingMap
           if (fmt.bold !== undefined) style.bl = fmt.bold ? 1 : 0;
           if (fmt.italic !== undefined) style.it = fmt.italic ? 1 : 0;
           if (fmt.fontSize) style.fs = fmt.fontSize;
-          if (fmt.textColor) style.cl = { rgb: fmt.textColor.replace("#", "") };
-          if (fmt.bgColor) style.bg = { rgb: fmt.bgColor.replace("#", "") };
+          if (fmt.textColor) style.cl = { rgb: fmt.textColor };
+          if (fmt.bgColor) style.bg = { rgb: fmt.bgColor };
           if (fmt.align) {
             const alignMap: Record<string, number> = { left: 1, center: 2, right: 3 };
             style.ht = alignMap[fmt.align];
@@ -164,7 +163,10 @@ export function EditorGrid({
     if (!containerRef.current || isInitialized.current) return;
     isInitialized.current = true;
 
+    const root = document.documentElement;
+    let darkMode = root.classList.contains("dark");
     const { univerAPI } = createUniver({
+      darkMode,
       locale: LocaleType.EN_US,
       locales: {
         [LocaleType.EN_US]: mergeLocales(UniverPresetSheetsCoreEnUS),
@@ -207,8 +209,17 @@ export function EditorGrid({
 
     univerRef.current = univerAPI;
     onWorkbookReady(univerAPI);
+    const themeObserver = new MutationObserver(() => {
+      const isDark = root.classList.contains("dark");
+      if (isDark !== darkMode) {
+        darkMode = isDark;
+        univerAPI.toggleDarkMode(isDark);
+      }
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ["class"] });
 
     return () => {
+      themeObserver.disconnect();
       if (univerRef.current) {
         univerAPI.dispose();
         univerRef.current = null;

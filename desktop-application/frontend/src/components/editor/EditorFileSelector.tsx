@@ -1,4 +1,5 @@
 import { ChevronRight, FileSpreadsheet, TableProperties } from "lucide-react";
+import { useState } from "react";
 import type { ExcelEditorFile } from "@/types/ExcelEditor";
 
 interface EditorFileSelectorProps {
@@ -14,17 +15,15 @@ export function EditorFileSelector({
   isLoading,
   onGoToDataSources,
 }: EditorFileSelectorProps) {
+  const [search, setSearch] = useState("");
+  const results = files.filter((file) =>
+    file.filename.toLowerCase().includes(search.trim().toLowerCase())
+  );
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <div
-          className="w-full max-w-[520px] rounded-xl p-8 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-300"
-          style={{
-            backgroundColor: "var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-            boxShadow: "0 0 40px -10px var(--color-accent-subtle)",
-          }}
-        >
+        <div className="desktop-glass w-full max-w-[520px] rounded-2xl p-8">
           <div className="flex flex-col items-center text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-subtle">
               <TableProperties className="h-6 w-6 text-accent" />
@@ -49,14 +48,7 @@ export function EditorFileSelector({
 
   return (
     <div className="flex flex-1 items-center justify-center p-8">
-      <div
-        className="w-full max-w-[520px] rounded-xl p-8 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-300"
-        style={{
-          backgroundColor: "var(--color-bg-elevated)",
-          border: "1px solid var(--color-border-default)",
-          boxShadow: "0 0 40px -10px var(--color-accent-subtle)",
-        }}
-      >
+      <div className="desktop-glass w-full max-w-[520px] rounded-2xl p-8">
         <div className="flex flex-col items-center text-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-subtle">
             <TableProperties className="h-6 w-6 text-accent" />
@@ -77,30 +69,53 @@ export function EditorFileSelector({
               </button>
             </div>
           ) : (
-            <div className="max-h-[360px] overflow-y-auto pr-1">
-              {files.map((file) => (
-                <button
-                  key={file.fileId}
-                  onClick={() => onSelect(file.fileId)}
-                  disabled={!file.editable}
-                  className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-bg-hover disabled:opacity-50"
-                  style={{ height: "44px" }}
-                >
-                  <FileSpreadsheet className="h-5 w-5 text-accent" />
-                  <div className="flex flex-1 items-center justify-between">
-                    <span className="text-[13px] font-medium text-primary line-clamp-1 text-left">
-                      {file.filename}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <span className="rounded-full bg-bg-base px-1.5 py-0.5 text-[10px] border border-border-default">
-                        {file.editable ? `${file.sheetCount} sheets` : "Read only"}
+            <>
+              <input
+                type="search"
+                aria-label="Search Excel files"
+                placeholder="Search files"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="desktop-field mb-3 w-full"
+              />
+              <div className="grid max-h-[min(40vh,22rem)] gap-1.5 overflow-y-auto pr-1">
+                {results.map((file) => (
+                  <button
+                    key={file.fileId}
+                    type="button"
+                    onClick={() => onSelect(file.fileId)}
+                    disabled={!file.editable}
+                    className="desktop-list-row w-full text-left disabled:opacity-50"
+                  >
+                    <FileSpreadsheet
+                      size={18}
+                      className="shrink-0 text-accent"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="desktop-list-title block" title={file.filename}>
+                        {file.filename}
                       </span>
-                      <ChevronRight className="h-3 w-3 text-tertiary opacity-0 transition-opacity group-hover:opacity-100" />
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
+                      <span className="desktop-list-meta block">
+                        {file.editable
+                          ? `${file.sheetCount} ${file.sheetCount === 1 ? "sheet" : "sheets"}`
+                          : "Read only"}
+                      </span>
+                    </span>
+                    {file.editable && (
+                      <ChevronRight
+                        size={14}
+                        className="shrink-0 text-text-secondary"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                ))}
+                {!results.length && (
+                  <p className="desktop-list-meta py-2">No files match your search.</p>
+                )}
+              </div>
+            </>
           )}
         </div>
 

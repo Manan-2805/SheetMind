@@ -114,14 +114,6 @@ export function useExcelEditor() {
     [addToast]
   );
 
-  const closeFile = useCallback(() => {
-    setSession(null);
-    setSelectedChangeId(null);
-    setHistory([]);
-    formattingChanges.current = {};
-    failedFileIdRef.current = null;
-  }, []);
-
   const setActiveSheet = useCallback(
     async (index: number) => {
       if (!session) return;
@@ -156,7 +148,6 @@ export function useExcelEditor() {
                     cellRange.setValue(colName);
                     cellRange.setFontWeight("bold");
                     cellRange.setHorizontalAlignment("center");
-                    cellRange.setBackground("#F3F4F6");
                   });
                 }
                 if (data.rows) {
@@ -631,7 +622,6 @@ export function useExcelEditor() {
     availableFiles,
     loadAvailableFiles,
     openFile,
-    closeFile,
     session,
     isLoading,
     workbookVersion,

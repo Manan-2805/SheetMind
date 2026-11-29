@@ -7,7 +7,7 @@ import { useFileAutocomplete } from "@/hooks/useFileAutocomplete";
 import { useToast } from "@/hooks/useToast";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
 import { extractReferencedFiles } from "@/utils/chatReferences";
-import { formatMessageTime } from "@/utils/formatDate";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { ExcelPreviewGrid } from "../ExcelPreviewGrid";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { FileAutocomplete } from "./FileAutocomplete";
@@ -323,7 +323,7 @@ export function ChatMessage({
                 <p className="whitespace-pre-wrap">{message.content}</p>
               </div>
               <span className="text-[10px] pr-1" style={{ color: "var(--color-text-tertiary)" }}>
-                {formatMessageTime(message.created_at)}
+                {formatAbsoluteDateTime(message.created_at)}
               </span>
             </div>
             <ChatMessageActions
@@ -357,7 +357,7 @@ export function ChatMessage({
               SheetMind
             </span>
             <span className="text-ui-label" style={{ color: "var(--color-text-tertiary)" }}>
-              {formatMessageTime(message.created_at)}
+              {formatAbsoluteDateTime(message.created_at)}
             </span>
           </div>
 

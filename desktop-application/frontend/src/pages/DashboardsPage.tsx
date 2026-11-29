@@ -1,12 +1,11 @@
 import { ChevronLeft, ChevronRight, Layout, Plus, Search, Star, Trash2 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../api/dashboardsApi";
 import { DashboardView } from "../components/dashboard/DashboardView";
 import { DashboardWizard } from "../components/dashboard/DashboardWizard";
 import type { Dashboard } from "../types/dashboard";
-import { formatDistanceToNow } from "../utils/formatters";
 
 type ViewMode = "view" | "create" | "redesign";
 
@@ -112,7 +111,7 @@ export const DashboardsPage: React.FC = () => {
 
   if (viewMode === "create" || viewMode === "redesign") {
     return (
-      <div className="w-full h-full overflow-hidden bg-background">
+      <div className="w-full h-full overflow-hidden">
         <DashboardWizard
           onCancel={handleCancelWizard}
           onSaveSuccess={handleSaveSuccess}
@@ -123,10 +122,10 @@ export const DashboardsPage: React.FC = () => {
   }
 
   return (
-    <div className="w-full h-full flex bg-background text-foreground overflow-hidden">
+    <div className="w-full h-full flex text-foreground overflow-hidden">
       {/* Left Collapsible Sidebar */}
       <div
-        className={`border-r border-border bg-card flex flex-col transition-all duration-300 relative shrink-0 ${
+        className={`border-r border-border flex flex-col transition-all duration-300 relative shrink-0 ${
           sidebarOpen ? "w-80" : "w-0 border-r-0"
         }`}
       >
@@ -191,42 +190,39 @@ export const DashboardsPage: React.FC = () => {
                 dashboards.map((db) => (
                   <div
                     key={db.id}
-                    onClick={() => setSelectedId(db.id)}
-                    className={`flex flex-col p-3 rounded-lg cursor-pointer transition-all border group relative ${
-                      selectedId === db.id
-                        ? "bg-accent/15 border-accent text-foreground"
-                        : "border-transparent hover:bg-muted/50 text-muted-foreground hover:text-foreground"
-                    }`}
+                    className="desktop-list-row"
+                    data-selected={selectedId === db.id}
                   >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center space-x-2 truncate">
-                        <Layout
-                          size={14}
-                          className={selectedId === db.id ? "text-accent" : "text-muted-foreground"}
-                        />
-                        <span className="font-medium text-sm truncate">{db.title}</span>
-                      </div>
-                      <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e) => toggleFavorite(db.id, db.is_favorite, e)}
-                          className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-yellow-400"
-                        >
-                          <Star
-                            size={12}
-                            className={db.is_favorite ? "text-yellow-400 fill-yellow-400" : ""}
-                          />
-                        </button>
-                        <button
-                          onClick={(e) => handleDelete(db.id, e)}
-                          className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center mt-2 text-[10px] text-muted-foreground">
-                      <span>{db.widgets.length} metrics</span>
-                      <span>{formatDistanceToNow(new Date(db.updated_at))}</span>
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => setSelectedId(db.id)}
+                    >
+                      <span className="desktop-list-title block" title={db.title}>
+                        {db.title}
+                      </span>
+                      <span className="desktop-list-meta block">
+                        {db.widgets.length} metrics · {formatAbsoluteDateTime(db.updated_at)}
+                      </span>
+                    </button>
+                    <div className="desktop-list-actions">
+                      <button
+                        type="button"
+                        className="desktop-list-action"
+                        aria-label="Toggle favorite"
+                        aria-pressed={db.is_favorite}
+                        onClick={(event) => toggleFavorite(db.id, db.is_favorite, event)}
+                      >
+                        <Star size={13} fill={db.is_favorite ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        type="button"
+                        className="desktop-list-action"
+                        aria-label="Delete dashboard"
+                        onClick={(event) => handleDelete(db.id, event)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   </div>
                 ))

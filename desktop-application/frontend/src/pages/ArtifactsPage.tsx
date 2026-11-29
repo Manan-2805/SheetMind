@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ArtifactExport } from "@/types/Artifact";
 import type { ResultTable } from "@/types/ChatMessage";
-import { formatAbsoluteDate, formatFileSize } from "@/utils/formatDate";
+import { formatAbsoluteDateTime, formatFileSize } from "@/utils/formatDate";
 
 interface ArtifactResult {
   title: string;
@@ -154,10 +154,7 @@ export function ArtifactsPage() {
   }, [exports, searchQuery, dateFrom, dateTo]);
 
   return (
-    <div
-      className="flex h-full flex-col overflow-y-auto scrollbar-thin"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
       <div className="mx-auto w-full max-w-6xl px-6 py-8">
         <div
           className="mb-6 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4"
@@ -263,14 +260,7 @@ export function ArtifactsPage() {
               const isEditing = editingId === artifact.id;
               const isLoadingChart = loadingChartId === artifact.id;
               return (
-                <div
-                  key={artifact.id}
-                  className="rounded-2xl p-5"
-                  style={{
-                    backgroundColor: "var(--color-bg-elevated)",
-                    border: "1px solid var(--color-border-default)",
-                  }}
-                >
+                <div key={artifact.id} className="desktop-list-row block">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {isEditing ? (
@@ -307,20 +297,20 @@ export function ArtifactsPage() {
                         </div>
                       ) : (
                         <p
-                          className="text-body-em truncate"
+                          className="desktop-list-title"
                           style={{ color: "var(--color-text-primary)" }}
                         >
                           {artifact.title}
                         </p>
                       )}
                       <p
-                        className="text-body mt-2"
+                        className="desktop-list-meta mt-1 truncate"
                         style={{ color: "var(--color-text-secondary)" }}
                       >
                         {artifact.filename}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="desktop-list-actions">
                       <button
                         onClick={() => handleDownload(artifact)}
                         disabled={downloadingId === artifact.id}
@@ -385,11 +375,11 @@ export function ArtifactsPage() {
                   </div>
 
                   <div
-                    className="mt-4 flex flex-wrap items-center gap-3 text-ui-label"
+                    className="desktop-list-meta mt-2 flex flex-wrap items-center gap-3"
                     style={{ color: "var(--color-text-tertiary)" }}
                   >
                     <span>{formatFileSize(artifact.file_size_bytes)}</span>
-                    <span>Created {formatAbsoluteDate(artifact.created_at)}</span>
+                    <span>Created {formatAbsoluteDateTime(artifact.created_at)}</span>
                   </div>
                 </div>
               );

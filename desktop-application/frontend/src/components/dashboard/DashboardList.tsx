@@ -1,9 +1,9 @@
 import { Edit2, LayoutTemplate, Plus, Star, Trash2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../../api/dashboardsApi";
 import type { Dashboard } from "../../types/dashboard";
-import { formatDistanceToNow } from "../../utils/formatters";
 
 interface DashboardListProps {
   onCreate: () => void;
@@ -164,10 +164,10 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
                   </span>
                 </td>
                 <td className="py-4 text-right text-muted-foreground text-sm">
-                  {formatDistanceToNow(new Date(db.updated_at))}
+                  {formatAbsoluteDateTime(db.updated_at)}
                 </td>
                 <td className="py-4 text-right text-muted-foreground text-sm">
-                  {formatDistanceToNow(new Date(db.created_at))}
+                  {formatAbsoluteDateTime(db.created_at)}
                 </td>
                 <td className="py-4 text-right pr-4">
                   <div className="flex justify-end space-x-2" onClick={(e) => e.stopPropagation()}>

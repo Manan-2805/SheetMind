@@ -1,4 +1,5 @@
 import type { PendingChange } from "@/types/ExcelEditor";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface EditorDiffTableProps {
   change: PendingChange;
@@ -138,7 +139,7 @@ export function EditorDiffTable({
       <div className="p-2 border-t border-border-default bg-bg-elevated/50">
         <span className="text-[10px] text-tertiary">
           {change.affectedRowCount} rows affected in {change.targetSheet}
-          {isAccepted && ` • Applied at ${new Date(change.appliedAt || "").toLocaleTimeString()}`}
+          {isAccepted && ` • Applied at ${formatAbsoluteDateTime(change.appliedAt ?? "")}`}
           {isAccepted && " • This change has been written to the file."}
         </span>
       </div>

@@ -2,7 +2,7 @@ import html2canvas from "html2canvas";
 import { ChevronLeft, Download, Edit2 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import GridLayout from "react-grid-layout";
-
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../../api/dashboardsApi";
 import type {
   ColumnConfig,
@@ -11,7 +11,6 @@ import type {
   WidgetResult,
   WidgetStyles,
 } from "../../types/dashboard";
-import { formatDistanceToNow } from "../../utils/formatters";
 import { ChartWidget } from "./widgets/ChartWidget";
 import { GaugeWidget } from "./widgets/GaugeWidget";
 import { KpiWidget } from "./widgets/KpiWidget";
@@ -173,9 +172,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }
 
   const layout = JSON.parse(dashboard.layout_json || "[]");
-  const staticLayout = React.useMemo(() => {
-    return layout.map((item: any) => ({ ...item, static: true }));
-  }, [layout]);
+  const staticLayout = (layout as Record<string, unknown>[]).map((item) => ({
+    ...item,
+    static: true,
+  }));
 
   const renderWidget = (widget: DashboardWidget) => {
     const result = results[widget.id];
@@ -199,7 +199,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-background text-foreground overflow-hidden">
+    <div className="flex flex-col h-full text-foreground overflow-hidden">
       <style
         dangerouslySetInnerHTML={{
           __html: `
@@ -250,7 +250,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         }}
       />
 
-      <div className="flex items-center justify-between p-4 border-b border-border bg-background z-10 shrink-0">
+      <div className="flex items-center justify-between p-4 border-b border-border z-10 shrink-0">
         <div className="flex items-center space-x-4">
           <button onClick={onBack} className="p-2 hover:bg-muted rounded-full transition-colors">
             <ChevronLeft size={20} />
@@ -260,7 +260,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <div className="flex items-center space-x-4">
           <div className="text-xs text-muted-foreground">
-            Updated {formatDistanceToNow(new Date(dashboard.updated_at))}
+            Updated {formatAbsoluteDateTime(dashboard.updated_at)}
           </div>
           <button
             onClick={() => onRedesign(dashboard.id)}

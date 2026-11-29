@@ -34,3 +34,8 @@
 - Part C: Block off-app Electron navigation and windows, open HTTP links in the default browser, and stop the backend on normal quit and shutdown signals.
 - Added root and app-specific Make targets for setup, development, tests, checks, and builds. The desktop launcher closes Vite with Electron, and native packaging passes the version to Electron Builder without rewriting dependency manifests.
 - Enabled installation of the locked native Vite binding in the web image builder so development and production images can build.
+
+- Add a selectable file and sheet catalog to chat, remember each chat's sources, and scope generated SQL to selected sheets plus one-message references.
+- Add named provider profiles with separate credentials, activation, editing, and connection tests from Settings.
+- Carry clear glass across desktop pages with stronger theme-colored edges, high-contrast navigation, shared list styles, and one date and time format.
+- Theme the Excel grid and revision selector, add workbook search, and make the active workbook follow the route so Back closes it in one click.

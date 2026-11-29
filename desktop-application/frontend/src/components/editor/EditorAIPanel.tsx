@@ -46,7 +46,7 @@ export function EditorAIPanel({
   ];
 
   return (
-    <div className="flex flex-col h-full bg-bg-base overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden">
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Change Stack */}
         <EditorChangeStack

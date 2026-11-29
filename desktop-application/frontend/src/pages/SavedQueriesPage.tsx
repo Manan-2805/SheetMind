@@ -27,7 +27,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ResultTable } from "@/types/ChatMessage";
 import type { SavedQuery } from "@/types/SavedQuery";
-import { formatAbsoluteDate } from "@/utils/formatDate";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface RunResult {
   id: string;
@@ -178,16 +178,13 @@ export function SavedQueriesPage() {
   };
 
   return (
-    <div
-      className="flex h-full flex-col lg:flex-row overflow-hidden"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col lg:flex-row overflow-hidden">
       {/* Left Panel: Filters and List */}
       <div
-        className={`h-[350px] lg:h-full flex-shrink-0 flex flex-col overflow-y-auto scrollbar-thin transition-all duration-300 ${
+        className={`h-[350px] lg:h-full shrink-0 min-w-0 flex flex-col overflow-x-hidden overflow-y-auto scrollbar-thin transition-all duration-300 ${
           isSidebarCollapsed
             ? "w-0 lg:w-0 overflow-hidden border-none"
-            : "w-full lg:w-[400px] xl:w-[450px]"
+            : "w-full lg:w-[min(42%,400px)] xl:w-[min(42%,450px)]"
         }`}
         style={{
           borderRight: isSidebarCollapsed ? "none" : "1px solid var(--color-border-default)",
@@ -195,14 +192,7 @@ export function SavedQueriesPage() {
         }}
       >
         <div className="p-6">
-          <div
-            className="mb-6 rounded-2xl p-5"
-            style={{
-              background:
-                "linear-gradient(135deg, var(--color-bg-elevated) 0%, var(--color-bg-base) 100%)",
-              border: "1px solid var(--color-border-default)",
-            }}
-          >
+          <div className="desktop-glass mb-4 rounded-2xl p-4">
             <div className="flex flex-col gap-4">
               <div className="flex items-start justify-between">
                 <div>
@@ -231,7 +221,7 @@ export function SavedQueriesPage() {
                 </button>
               </div>
 
-              <div className="flex flex-col gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div
                   className="flex items-center gap-2 rounded-xl px-3 py-2"
                   style={{
@@ -310,22 +300,15 @@ export function SavedQueriesPage() {
               No saved queries found.
             </div>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               {queries.map((query) => {
                 const isEditing = editingId === query.id;
                 const isActive = activeResult?.id === query.id;
                 return (
                   <div
                     key={query.id}
-                    className="rounded-xl p-4 transition-all duration-[120ms]"
-                    style={{
-                      backgroundColor: isActive
-                        ? "var(--color-bg-hover)"
-                        : "var(--color-bg-elevated)",
-                      border: isActive
-                        ? "1px solid var(--color-accent)"
-                        : "1px solid var(--color-border-default)",
-                    }}
+                    className="desktop-list-row w-full items-stretch"
+                    data-selected={isActive}
                   >
                     <div className="flex flex-col gap-3">
                       {isEditing ? (
@@ -377,14 +360,14 @@ export function SavedQueriesPage() {
                                 />
                               </button>
                               <p
-                                className="text-sm font-semibold truncate"
+                                className="desktop-list-title min-w-0"
                                 style={{ color: "var(--color-text-primary)" }}
                               >
                                 {query.label}
                               </p>
                             </div>
                             <p
-                              className="text-xs mt-1"
+                              className="desktop-list-meta mt-1 break-words"
                               style={{
                                 color: "var(--color-text-secondary)",
                                 display: "-webkit-box",
@@ -399,20 +382,20 @@ export function SavedQueriesPage() {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between mt-1">
+                      <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-1.5">
                         <div
-                          className="flex items-center gap-2 text-[10px] uppercase tracking-wider font-medium"
+                          className="desktop-list-meta flex min-w-0 flex-wrap items-center gap-1.5"
                           style={{ color: "var(--color-text-tertiary)" }}
                         >
                           <span>{query.use_count} runs</span>
                           <span>•</span>
-                          <span>{formatAbsoluteDate(query.last_used_at)}</span>
+                          <span>{formatAbsoluteDateTime(query.last_used_at)}</span>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="desktop-list-actions">
                           {!isEditing && (
                             <button
                               onClick={() => startRename(query)}
-                              className="rounded px-2 py-1 text-xs font-medium"
+                              className="desktop-list-action"
                               style={{ color: "var(--color-text-secondary)" }}
                             >
                               Rename
@@ -420,7 +403,7 @@ export function SavedQueriesPage() {
                           )}
                           <button
                             onClick={() => setDeleteId(query.id)}
-                            className="rounded px-2 py-1 text-xs font-medium"
+                            className="desktop-list-action"
                             style={{ color: "var(--color-text-tertiary)" }}
                           >
                             Delete
@@ -450,9 +433,9 @@ export function SavedQueriesPage() {
       </div>
 
       {/* Right Panel: Result Table */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[var(--color-bg-base)]">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header bar that is always present */}
-        <div className="h-14 border-b border-border flex items-center px-6 bg-bg-elevated shrink-0 gap-3 justify-between">
+        <div className="h-14 border-b border-border flex items-center px-6 shrink-0 gap-3 justify-between">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsSidebarCollapsed((prev) => !prev)}

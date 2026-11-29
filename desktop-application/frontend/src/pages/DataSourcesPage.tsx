@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
 import type { DataSource, DataSourcePreview, ExcelSheet } from "@/types/DataSource";
-import { formatAbsoluteDate, formatFileSize } from "@/utils/formatDate";
+import { formatAbsoluteDateTime, formatFileSize } from "@/utils/formatDate";
 
 interface UploadingFile {
   name: string;
@@ -320,10 +320,7 @@ export function DataSourcesPage() {
     : null;
 
   return (
-    <div
-      className="flex h-full flex-col overflow-hidden"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col overflow-hidden">
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col overflow-hidden px-6 py-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -551,19 +548,12 @@ export function DataSourcesPage() {
                   return (
                     <Fragment key={src.id}>
                       <tr
-                        className="group cursor-pointer"
+                        className="desktop-table-row group cursor-pointer"
+                        data-selected={selectedIds.includes(src.id)}
                         onClick={() => toggleExpand(src.id)}
                         style={{
                           height: 48,
                           borderBottom: "1px solid var(--color-border-subtle)",
-                        }}
-                        onMouseEnter={(e) => {
-                          (e.currentTarget as HTMLTableRowElement).style.backgroundColor =
-                            "var(--color-bg-hover)";
-                        }}
-                        onMouseLeave={(e) => {
-                          (e.currentTarget as HTMLTableRowElement).style.backgroundColor =
-                            "transparent";
                         }}
                       >
                         <td className="px-4 py-2 w-12" onClick={(e) => e.stopPropagation()}>
@@ -594,7 +584,7 @@ export function DataSourcesPage() {
                               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </button>
                             <span
-                              className="text-body truncate"
+                              className="desktop-list-title"
                               style={{ color: "var(--color-text-primary)", maxWidth: 220 }}
                             >
                               {src.original_filename}
@@ -644,7 +634,7 @@ export function DataSourcesPage() {
                           className="px-4 py-2 text-body"
                           style={{ color: "var(--color-text-secondary)" }}
                         >
-                          {formatAbsoluteDate(src.uploaded_at)}
+                          {formatAbsoluteDateTime(src.uploaded_at)}
                         </td>
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]">
