@@ -29,4 +29,6 @@ The `/download` page is public. After a native desktop build, run `make web-stag
 
 The website and desktop app can be used without a Google account. Desktop profiles live on the device.
 
+Use `make web-preview` to serve the landing page, docs, and staged downloads on port 8000 in a single container. This demo needs no environment file. Stop it with `make web-preview-stop`, or pass `WEB_PREVIEW_PORT=4187` if you already have a service on port 8000.
+
 For local code checks or a standalone frontend build, run `make web-setup-local`, then `make web-check` or `make web-build-ui`.

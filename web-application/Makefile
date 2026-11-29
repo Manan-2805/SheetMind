@@ -7,13 +7,17 @@ VERSION ?= 1.0.0
 ENV_FILES = $(if $(wildcard .env.local),--env-file .env.local) --env-file .env
 DEV = $(COMPOSE) $(ENV_FILES) -f docker-compose.yml
 PROD = $(DEV) -f docker-compose.prod.yml
+WEB_PREVIEW_PORT ?= 8000
+export WEB_PREVIEW_PORT
+PREVIEW = $(COMPOSE) -p sheetmind-web-preview -f compose.preview.yml
 
-.PHONY: help setup setup-local dev restart stop logs ps config stage-downloads migrate test lint format-check typecheck check build-ui build prod prod-restart prod-migrate prod-stop prod-logs prod-ps
+.PHONY: help setup setup-local dev restart stop logs ps config preview preview-stop stage-downloads migrate test lint format-check typecheck check build-ui build prod prod-restart prod-migrate prod-stop prod-logs prod-ps
 
 help:
 	@printf '%s\n' \
 		'Web targets' \
 		'  setup / dev              Build development images / start the development stack' \
+		'  preview / preview-stop  Start or stop the one-container website demo' \
 		'  restart                  Apply .env changes and restart development services' \
 		'  stop / logs / ps         Stop services, follow logs, or show status' \
 		'  config                   Validate development and production Compose config' \
@@ -36,6 +40,14 @@ setup-local:
 
 dev:
 	$(DEV) up -d --wait
+
+preview preview-stop: export COMPOSE_DISABLE_ENV_FILE = 1
+
+preview:
+	$(PREVIEW) up --build -d --wait
+
+preview-stop:
+	$(PREVIEW) stop
 
 restart:
 	$(DEV) up -d --wait --force-recreate backend frontend nginx

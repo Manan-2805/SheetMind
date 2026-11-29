@@ -19,3 +19,6 @@
 - Added Make targets that apply the current environment to development and production containers while preserving the database volume.
 - Aligned the development proxy and frontend URL with the OAuth callback on port 8000. Google’s callback continues to come from the environment.
 - Routed requests for the production frontend through the outer Nginx proxy and made the frontend health check use its dedicated endpoint.
+
+- Increase the backdrop blur on the active spreadsheet highlight card so overlapping content stays readable.
+- Add a one-container web demo for the landing page, docs, and staged downloads.

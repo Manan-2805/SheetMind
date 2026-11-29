@@ -82,7 +82,14 @@ body {
   transition: filter 0.3s ease;
 }
 
-.scroll-stack-card[data-active="true"] .liquid-glass {
+#features .scroll-stack-card[data-active="true"] {
+  z-index: 1;
+  backdrop-filter: blur(28px);
+}
+
+#features .scroll-stack-card[data-active="true"] .liquid-glass {
+  background-color: rgb(13 14 19 / 10%);
+  backdrop-filter: blur(28px);
   box-shadow:
     0 0 0 1px rgba(139, 92, 246, 0.3),
     0 0 60px rgba(139, 92, 246, 0.12),

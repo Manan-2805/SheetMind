@@ -2,7 +2,7 @@
 
 DESKTOP_TARGETS := setup setup-backend setup-frontend setup-electron dev api ui electron \
 	test test-data lint format-check typecheck pylint doctor check build package preview preview-logs preview-stop
-WEB_TARGETS := setup setup-local dev restart stop logs ps config stage-downloads migrate test lint format-check \
+WEB_TARGETS := setup setup-local dev restart stop logs ps config preview preview-stop stage-downloads migrate test lint format-check \
 	typecheck check build-ui build prod prod-restart prod-migrate prod-stop prod-logs prod-ps
 
 .PHONY: help setup desktop web build test check $(addprefix desktop-,$(DESKTOP_TARGETS)) $(addprefix web-,$(WEB_TARGETS))
@@ -16,6 +16,7 @@ help:
 		'  make desktop-package VERSION=1.2.3   Build an installer for this OS' \
 		'  make desktop-test-data   Generate linked Excel workbooks and a test guide' \
 		'  make web                 Start the web development stack in Docker' \
+		'  make web-preview         Start the website demo in one container' \
 		'  make web-restart         Reload .env and restart the development stack' \
 		'  make web-stage-downloads VERSION=1.0.0    Serve local desktop installers through the website' \
 		'  make web-logs / web-stop Follow logs or stop the development stack' \
