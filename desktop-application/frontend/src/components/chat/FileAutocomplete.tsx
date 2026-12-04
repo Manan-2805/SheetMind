@@ -75,6 +75,7 @@ export function FileAutocomplete({
     [onSelect]
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset keyboard selection when the number of matching files changes.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedIndex(0);
@@ -154,6 +155,7 @@ export function FileAutocomplete({
         ) : (
           flatItems.map((item, i) => (
             <button
+              type="button"
               key={item.insertValue}
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-body transition-colors duration-[120ms]"
               style={{

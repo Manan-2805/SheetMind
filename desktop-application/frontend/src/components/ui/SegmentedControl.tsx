@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cn } from "@/utils/cn";
 
 interface SegmentedControlOption<T extends string> {
@@ -18,6 +19,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   className,
 }: SegmentedControlProps<T>) {
+  const name = useId();
   return (
     <div
       className={cn("flex rounded-lg p-0.5", className)}
@@ -30,13 +32,10 @@ export function SegmentedControl<T extends string>({
       {options.map((opt) => {
         const isActive = opt.value === value;
         return (
-          <button
+          <label
             key={opt.value}
-            role="radio"
-            aria-checked={isActive}
-            onClick={() => onChange(opt.value)}
             className={cn(
-              "flex-1 rounded-md px-3 py-1.5 text-body-em transition-colors duration-[120ms]",
+              "flex-1 cursor-pointer text-center focus-within:outline-2 rounded-md px-3 py-1.5 text-body-em transition-colors duration-[120ms]",
               "active:scale-[0.97]"
             )}
             style={{
@@ -45,8 +44,16 @@ export function SegmentedControl<T extends string>({
               border: isActive ? "1px solid var(--color-border-default)" : "1px solid transparent",
             }}
           >
+            <input
+              className="sr-only"
+              type="radio"
+              name={name}
+              value={opt.value}
+              checked={isActive}
+              onChange={() => onChange(opt.value)}
+            />
             {opt.label}
-          </button>
+          </label>
         );
       })}
     </div>

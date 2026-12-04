@@ -41,6 +41,7 @@ export const DashboardsPage: React.FC = () => {
     [filter, sort, selectedId, viewMode, search]
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload when filter or sort changes. Search and dashboard actions reload explicitly.
   useEffect(() => {
     const timer = setTimeout(() => {
       loadDashboards();
@@ -143,6 +144,7 @@ export const DashboardsPage: React.FC = () => {
             <div className="p-4 border-b border-border flex items-center justify-between">
               <h1 className="text-lg font-bold tracking-tight">Dashboards</h1>
               <button
+                type="button"
                 onClick={handleCreate}
                 className="bg-accent text-white hover:scale-[1.02] active:scale-[0.98] p-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-md shadow-accent/15"
               >
@@ -241,6 +243,7 @@ export const DashboardsPage: React.FC = () => {
 
         {/* Sidebar Toggle Handle */}
         <button
+          type="button"
           onClick={() => setSidebarOpen(!sidebarOpen)}
           className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
         >
@@ -265,6 +268,7 @@ export const DashboardsPage: React.FC = () => {
               dashboard layout.
             </p>
             <button
+              type="button"
               onClick={handleCreate}
               className="mt-4 bg-accent text-white hover:scale-[1.02] active:scale-[0.98] px-4 py-2 rounded-md text-sm font-semibold flex items-center space-x-2 transition-all shadow-lg shadow-accent/20"
             >

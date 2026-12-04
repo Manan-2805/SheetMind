@@ -223,6 +223,7 @@ export function ArtifactsPage() {
             />
             {(dateFrom || dateTo) && (
               <button
+                type="button"
                 onClick={() => {
                   setDateFrom("");
                   setDateTo("");
@@ -243,6 +244,7 @@ export function ArtifactsPage() {
         {isLoading ? (
           <div className="grid gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Loading placeholders are fixed and never reorder.
               <SkeletonArtifactCard key={i} />
             ))}
           </div>
@@ -280,6 +282,7 @@ export function ArtifactsPage() {
                             }}
                           />
                           <button
+                            type="button"
                             onClick={() => confirmRename(artifact)}
                             className="rounded-lg p-2"
                             style={{ backgroundColor: "var(--color-accent)", color: "#fff" }}
@@ -288,6 +291,7 @@ export function ArtifactsPage() {
                             <Check size={14} />
                           </button>
                           <button
+                            type="button"
                             onClick={cancelRename}
                             className="rounded-lg p-2"
                             style={{
@@ -316,6 +320,7 @@ export function ArtifactsPage() {
                     </div>
                     <div className="desktop-list-actions">
                       <button
+                        type="button"
                         onClick={() => handleDownload(artifact)}
                         disabled={downloadingId === artifact.id}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
@@ -330,6 +335,7 @@ export function ArtifactsPage() {
                         {downloadingId === artifact.id ? "..." : "Download"}
                       </button>
                       <button
+                        type="button"
                         onClick={() => handlePreview(artifact)}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
                         style={{
@@ -341,6 +347,7 @@ export function ArtifactsPage() {
                         Preview
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleGenerateChart(artifact)}
                         disabled={isLoadingChart}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
@@ -355,6 +362,7 @@ export function ArtifactsPage() {
                       </button>
                       {!isEditing && (
                         <button
+                          type="button"
                           onClick={() => startRename(artifact)}
                           className="rounded-lg px-3 py-2 text-body-em"
                           style={{
@@ -366,6 +374,7 @@ export function ArtifactsPage() {
                         </button>
                       )}
                       <button
+                        type="button"
                         onClick={() => void handleDelete(artifact)}
                         className="rounded-lg px-3 py-2 text-body-em"
                         style={{

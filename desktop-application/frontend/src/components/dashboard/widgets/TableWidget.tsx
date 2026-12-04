@@ -17,7 +17,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({ widget, result }) => {
     );
   }
 
-  if (!result?.data || !result.data.rows) {
+  if (!result?.data?.rows) {
     return (
       <div className="p-4 text-muted-foreground h-full flex items-center justify-center text-sm">
         Loading...
@@ -55,6 +55,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({ widget, result }) => {
           </thead>
           <tbody>
             {displayRows.map((row: Record<string, unknown>, i: number) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Query rows have no unique identifier and are rendered in result order.
               <tr key={i} className="border-b border-border hover:bg-muted/50 transition-colors">
                 {displayColumns.map((col: Record<string, unknown>) => (
                   <td key={String(col.key)} className="px-4 py-2 truncate max-w-[200px]">

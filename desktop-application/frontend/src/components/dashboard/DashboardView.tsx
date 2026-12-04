@@ -1,7 +1,8 @@
 import html2canvas from "html2canvas";
 import { ChevronLeft, Download, Edit2 } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
-import GridLayout from "react-grid-layout";
+import type React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Grid, { type Layout } from "react-grid-layout/legacy";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../../api/dashboardsApi";
 import type {
@@ -18,8 +19,6 @@ import { PlaceholderWidget } from "./widgets/PlaceholderWidget";
 import { TableWidget } from "./widgets/TableWidget";
 import { TextWidget } from "./widgets/TextWidget";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const Grid = GridLayout as any;
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
@@ -93,7 +92,7 @@ const getWidgetStyle = (styles?: WidgetStyles): React.CSSProperties => {
 };
 
 const getWidgetAnimationClass = (styles?: WidgetStyles): string => {
-  if (!styles || !styles.loopAnimation) return "";
+  if (!styles?.loopAnimation) return "";
   switch (styles.loopAnimation) {
     case "pulse":
       return "anim-pulse-slow";
@@ -122,7 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [loading, setLoading] = useState(true);
   const dashboardRef = useRef<HTMLDivElement>(null);
 
-  const loadDashboard = async () => {
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     try {
       const data = await dashboardsApi.getDashboard(dashboardId);
@@ -135,15 +134,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [dashboardId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       loadDashboard();
     }, 0);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboardId]);
+  }, [loadDashboard]);
 
   const handleExportPNG = async () => {
     if (!dashboardRef.current || !dashboard) return;
@@ -171,8 +169,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     );
   }
 
-  const layout = JSON.parse(dashboard.layout_json || "[]");
-  const staticLayout = (layout as Record<string, unknown>[]).map((item) => ({
+  const layout: Layout = JSON.parse(dashboard.layout_json || "[]");
+  const staticLayout = layout.map((item) => ({
     ...item,
     static: true,
   }));
@@ -200,9 +198,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="flex flex-col h-full text-foreground overflow-hidden">
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
+      <style>{`
         @keyframes pulse-slow {
           0%, 100% { opacity: 1; transform: scale(1); }
           50% { opacity: .7; transform: scale(0.97); }
@@ -246,13 +242,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         .anim-slide-in-slow {
           animation: slide-in-slow 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
-      `,
-        }}
-      />
+      `}</style>
 
       <div className="flex items-center justify-between p-4 border-b border-border z-10 shrink-0">
         <div className="flex items-center space-x-4">
-          <button onClick={onBack} className="p-2 hover:bg-muted rounded-full transition-colors">
+          <button
+            type="button"
+            onClick={onBack}
+            className="p-2 hover:bg-muted rounded-full transition-colors"
+          >
             <ChevronLeft size={20} />
           </button>
           <h1 className="text-lg font-semibold">{dashboard.title}</h1>
@@ -263,6 +261,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             Updated {formatAbsoluteDateTime(dashboard.updated_at)}
           </div>
           <button
+            type="button"
             onClick={() => onRedesign(dashboard.id)}
             className="border border-border hover:bg-muted text-foreground px-3 py-1.5 rounded-md text-sm font-medium flex items-center space-x-2 transition-colors"
           >
@@ -270,6 +269,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>Redesign</span>
           </button>
           <button
+            type="button"
             onClick={handleExportPNG}
             className="border border-border hover:bg-muted text-foreground px-3 py-1.5 rounded-md text-sm font-medium flex items-center space-x-2 transition-colors"
           >

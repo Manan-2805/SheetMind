@@ -20,7 +20,7 @@
       },
       "suspicious": {
         "noExplicitAny": "warn",
-        "noConsole": "warn",
+        "noConsole": { "level": "warn", "options": { "allow": ["error", "warn", "debug"] } },
         "noVar": "error"
       },
       "style": {

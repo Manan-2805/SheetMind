@@ -133,6 +133,7 @@ export function SettingsPage() {
           </p>
         </div>
         <button
+          type="button"
           onClick={handleSaveAll}
           disabled={isSaving}
           className="flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold transition-all active:scale-[0.98]"
@@ -173,6 +174,7 @@ export function SettingsPage() {
                 >
                   {(["light", "dark", "system"] as Theme[]).map((t) => (
                     <button
+                      type="button"
                       key={t}
                       onClick={() => setTheme(t)}
                       className="rounded-lg px-4 py-1.5 text-xs font-medium capitalize transition-all"
@@ -241,7 +243,7 @@ export function SettingsPage() {
                   min="10"
                   max="5000"
                   value={resultRowLimit}
-                  onChange={(e) => setResultRowLimit(parseInt(e.target.value) || 500)}
+                  onChange={(e) => setResultRowLimit(parseInt(e.target.value, 10) || 500)}
                   className="w-20 rounded-lg px-2 py-1.5 text-body outline-none text-center"
                   style={{
                     backgroundColor: "var(--color-bg-hover)",
@@ -303,7 +305,7 @@ export function SettingsPage() {
                     min="1"
                     max="10"
                     value={autoSqlRetryMax}
-                    onChange={(e) => setAutoSqlRetryMax(parseInt(e.target.value) || 3)}
+                    onChange={(e) => setAutoSqlRetryMax(parseInt(e.target.value, 10) || 3)}
                     className="w-16 rounded-lg px-2 py-1.5 text-body outline-none text-center"
                     style={{
                       backgroundColor: "var(--color-bg-hover)",

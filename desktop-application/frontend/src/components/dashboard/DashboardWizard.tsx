@@ -12,8 +12,8 @@ import {
   X,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
-import GridLayout from "react-grid-layout";
+import { useEffect, useId, useState } from "react";
+import Grid, { type Layout } from "react-grid-layout/legacy";
 import { v4 as uuidv4 } from "uuid";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
@@ -29,9 +29,6 @@ import type {
   WidgetStyles,
   WidgetType,
 } from "../../types/dashboard";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const Grid = GridLayout as any;
 
 function dashboardError(error: unknown, fallback: string): string {
   const detail: unknown = isAxiosError(error) ? error.response?.data?.detail : undefined;
@@ -261,6 +258,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "KpiWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -276,6 +274,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "ChartWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -298,6 +297,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "TableWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -314,6 +314,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "TextWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -329,6 +330,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "PlaceholderWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -344,6 +346,7 @@ const UnboundIllustration: React.FC<{ type: WidgetType }> = ({ type }) => {
     case "GaugeWidget":
       return (
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-muted-foreground/40"
           viewBox="0 0 100 100"
           fill="none"
@@ -365,11 +368,11 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
   onSaveSuccess,
   initialDashboard,
 }) => {
+  const fieldId = useId();
   const { addToast } = useToast();
   const { confirmAction } = useAppDialog();
   const [step, setStep] = useState(initialDashboard ? 2 : 1);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [layout, setLayout] = useState<any[]>(
+  const [layout, setLayout] = useState<Layout>(
     initialDashboard ? JSON.parse(initialDashboard.layout_json) : []
   );
   const [widgets, setWidgets] = useState<DashboardWidget[]>(
@@ -386,7 +389,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
     setIsNamingLoading(true);
     try {
       const res = await dashboardsApi.generateName({ widgets });
-      if (res && res.title) {
+      if (res?.title) {
         setName(res.title);
         addToast({
           type: "success",
@@ -519,8 +522,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
     ]);
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleLayoutChange = (newLayout: any) => {
+  const handleLayoutChange = (newLayout: Layout) => {
     setLayout(newLayout);
   };
 
@@ -615,6 +617,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
         <div className="flex flex-col items-center justify-center p-8 space-y-8 h-full overflow-y-auto">
           <div className="w-full max-w-4xl flex items-center justify-between">
             <button
+              type="button"
               onClick={onCancel}
               className="flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors font-medium"
             >
@@ -655,6 +658,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
               Start with a clean sheet and drag widgets onto the designing grid.
             </p>
             <button
+              type="button"
               onClick={() => handleSelectTemplate([])}
               className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-md text-sm font-semibold transition-all inline-flex items-center"
             >
@@ -676,6 +680,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                 className="flex-1 border border-input rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary transition-all"
               />
               <button
+                type="button"
                 onClick={handleAIGenerateLayout}
                 disabled={isAiLoading}
                 className="bg-primary hover:bg-primary/90 text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center space-x-2 transition-colors disabled:opacity-50"
@@ -718,10 +723,11 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                 </div>
                 <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
                   {filteredWidgets.map((w) => (
-                    <div
+                    <button
+                      type="button"
                       key={w.type}
                       onClick={() => addWidget(w.type)}
-                      className="p-3 rounded-lg border border-border desktop-blur hover:bg-muted/50 cursor-pointer transition-all flex items-start space-x-3 group"
+                      className="w-full text-left p-3 rounded-lg border border-border desktop-blur hover:bg-muted/50 cursor-pointer transition-all flex items-start space-x-3 group"
                     >
                       <div className="p-2 bg-primary/5 text-primary rounded group-hover:bg-primary/10 transition-colors shrink-0">
                         {w.type === "GaugeWidget" ? (
@@ -738,12 +744,13 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           {w.desc}
                         </p>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
             )}
             <button
+              type="button"
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted"
             >
@@ -756,7 +763,11 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
             {/* Canvas Header */}
             <div className="desktop-blur flex items-center justify-between p-4 border-b border-border shrink-0 z-10">
               <div className="flex space-x-3 items-center">
-                <button onClick={() => setStep(1)} className="p-1.5 hover:bg-muted rounded-full">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="p-1.5 hover:bg-muted rounded-full"
+                >
                   <ChevronLeft size={16} />
                 </button>
                 <div>
@@ -774,6 +785,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
               </div>
               <div className="flex space-x-2 items-center">
                 <button
+                  type="button"
                   onClick={() => {
                     setLayout([]);
                     setWidgets([]);
@@ -786,6 +798,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                   {widgets.length} elements
                 </span>
                 <button
+                  type="button"
                   onClick={() => (initialDashboard ? saveDashboard() : setStep(3))}
                   disabled={widgets.length === 0}
                   className="bg-accent text-white hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:scale-100 disabled:grayscale px-4 py-1.5 rounded-md text-xs font-semibold shadow-md shadow-accent/15 transition-all"
@@ -813,15 +826,18 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                   return (
                     <div
                       key={w.id}
-                      onClick={() => setSelectedWidgetId(w.id)}
                       className="desktop-blur border border-border border-dashed hover:border-solid rounded-lg shadow-sm flex flex-col group overflow-hidden relative cursor-pointer"
                     >
                       <div className="drag-handle bg-muted/60 p-2 text-[10px] font-semibold border-b border-border cursor-move flex justify-between items-center opacity-70 group-hover:opacity-100 transition-opacity">
-                        <span>{w.label}</span>
-                        <div
-                          className="flex items-center space-x-1.5"
-                          onClick={(e) => e.stopPropagation()}
+                        <button
+                          type="button"
+                          aria-pressed={selectedWidgetId === w.id}
+                          onClick={() => setSelectedWidgetId(w.id)}
+                          className="text-left"
                         >
+                          {w.label}
+                        </button>
+                        <div className="flex items-center space-x-1.5">
                           <button
                             type="button"
                             aria-label={`Remove ${w.label}`}
@@ -869,6 +885,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                   <p className="text-[9px] text-muted-foreground mt-0.5">{selectedWidget.label}</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedWidgetId(null)}
                   className="p-1 hover:bg-muted rounded text-muted-foreground"
                 >
@@ -879,18 +896,21 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
               {/* Sub-Tabs */}
               <div className="flex border-b border-border text-xs shrink-0">
                 <button
+                  type="button"
                   onClick={() => setActivePropertiesTab("binding")}
                   className={`flex-1 py-2 text-center border-b-2 font-medium ${activePropertiesTab === "binding" ? "border-primary text-foreground bg-primary/5" : "border-transparent text-muted-foreground hover:bg-muted/30"}`}
                 >
                   Binding
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActivePropertiesTab("layout")}
                   className={`flex-1 py-2 text-center border-b-2 font-medium ${activePropertiesTab === "layout" ? "border-primary text-foreground bg-primary/5" : "border-transparent text-muted-foreground hover:bg-muted/30"}`}
                 >
                   Layout
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActivePropertiesTab("design")}
                   className={`flex-1 py-2 text-center border-b-2 font-medium ${activePropertiesTab === "design" ? "border-primary text-foreground bg-primary/5" : "border-transparent text-muted-foreground hover:bg-muted/30"}`}
                 >
@@ -903,10 +923,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                 {activePropertiesTab === "binding" && (
                   <>
                     <div>
-                      <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                      <label
+                        htmlFor={`${fieldId}-widget-title`}
+                        className="block text-[10px] font-medium text-muted-foreground mb-1"
+                      >
                         Widget Title Label
                       </label>
                       <input
+                        id={`${fieldId}-widget-title`}
                         type="text"
                         value={selectedWidget.label}
                         onChange={(e) =>
@@ -922,10 +946,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
 
                     {selectedWidget.widget_type !== "PlaceholderWidget" && (
                       <div>
-                        <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                        <label
+                          htmlFor={`${fieldId}-saved-query`}
+                          className="block text-[10px] font-medium text-muted-foreground mb-1"
+                        >
                           Bind Saved Query
                         </label>
                         <select
+                          id={`${fieldId}-saved-query`}
                           value={selectedWidget.saved_query_id || ""}
                           onChange={(e) =>
                             setWidgets(
@@ -952,10 +980,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     {selectedWidget.widget_type === "KpiWidget" && (
                       <>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-value-column`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Value Column
                           </label>
                           <select
+                            id={`${fieldId}-value-column`}
                             value={selectedWidgetConfig.valueColumn || ""}
                             onChange={(e) => updateWidgetConfig({ valueColumn: e.target.value })}
                             className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none cursor-pointer"
@@ -969,10 +1001,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-aggregation`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Aggregation
                           </label>
                           <select
+                            id={`${fieldId}-aggregation`}
                             value={selectedWidgetConfig.aggregation || ""}
                             onChange={(e) => updateWidgetConfig({ aggregation: e.target.value })}
                             className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none cursor-pointer"
@@ -992,10 +1028,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     {selectedWidget.widget_type === "ChartWidget" && (
                       <>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-chart-type`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Chart Type
                           </label>
                           <select
+                            id={`${fieldId}-chart-type`}
                             value={selectedWidgetConfig.chartType || "Bar"}
                             onChange={(e) =>
                               updateWidgetConfig({
@@ -1010,10 +1050,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-x-axis`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             X Axis Column
                           </label>
                           <select
+                            id={`${fieldId}-x-axis`}
                             value={selectedWidgetConfig.xAxisColumn || ""}
                             onChange={(e) => updateWidgetConfig({ xAxisColumn: e.target.value })}
                             className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none cursor-pointer"
@@ -1027,10 +1071,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-y-axis`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Y Axis Column
                           </label>
                           <select
+                            id={`${fieldId}-y-axis`}
                             value={selectedWidgetConfig.yAxisColumn || ""}
                             onChange={(e) => updateWidgetConfig({ yAxisColumn: e.target.value })}
                             className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none cursor-pointer"
@@ -1049,10 +1097,16 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     {/* Data Table fields */}
                     {selectedWidget.widget_type === "TableWidget" && (
                       <div>
-                        <label className="block text-[10px] font-medium text-muted-foreground mb-2">
+                        <span
+                          id={`${fieldId}-display-columns`}
+                          className="block text-[10px] font-medium text-muted-foreground mb-2"
+                        >
                           Display Columns
-                        </label>
-                        <div className="space-y-1.5 max-h-[140px] overflow-y-auto p-2 bg-muted/20 border border-border rounded">
+                        </span>
+                        <fieldset
+                          aria-labelledby={`${fieldId}-display-columns`}
+                          className="space-y-1.5 max-h-[140px] overflow-y-auto p-2 bg-muted/20 border border-border rounded"
+                        >
                           {queryColumns.length === 0 ? (
                             <span className="text-[10px] text-muted-foreground">
                               Select query to load columns
@@ -1084,7 +1138,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               );
                             })
                           )}
-                        </div>
+                        </fieldset>
                       </div>
                     )}
 
@@ -1092,10 +1146,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     {selectedWidget.widget_type === "TextWidget" && (
                       <>
                         <div className="space-y-1">
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-template`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Template Bracket Text
                           </label>
                           <textarea
+                            id={`${fieldId}-template`}
                             rows={4}
                             value={selectedWidgetConfig.textContext || ""}
                             onChange={(e) => updateWidgetConfig({ textContext: e.target.value })}
@@ -1109,27 +1167,34 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               </span>
                               <div className="flex flex-wrap gap-1 mt-1">
                                 {queryColumns.map((c) => (
-                                  <span
+                                  <button
+                                    type="button"
                                     key={c}
                                     onClick={() => {
                                       const text = selectedWidgetConfig.textContext || "";
-                                      updateWidgetConfig({ textContext: text + `{${c}}` });
+                                      updateWidgetConfig({ textContext: `${text}{${c}}` });
                                     }}
                                     className="bg-muted hover:bg-accent hover:text-accent-foreground text-[10px] px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                     title="Click to insert column bracket"
                                   >
                                     {c}
-                                  </span>
+                                  </button>
                                 ))}
                               </div>
                             </div>
                           )}
                         </div>
                         <div className="space-y-2">
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <span
+                            id={`${fieldId}-row-index`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Target Row Index
-                          </label>
-                          <div className="grid grid-cols-3 gap-1">
+                          </span>
+                          <fieldset
+                            aria-labelledby={`${fieldId}-row-index`}
+                            className="grid grid-cols-3 gap-1"
+                          >
                             <button
                               type="button"
                               onClick={() => updateWidgetConfig({ textRowIndex: "first" })}
@@ -1151,7 +1216,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                             >
                               Custom
                             </button>
-                          </div>
+                          </fieldset>
                           {selectedWidgetConfig.textRowIndex !== "first" &&
                             selectedWidgetConfig.textRowIndex !== "last" &&
                             selectedWidgetConfig.textRowIndex !== undefined && (
@@ -1159,12 +1224,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                                 type="number"
                                 min="0"
                                 value={
-                                  isNaN(parseInt(selectedWidgetConfig.textRowIndex as string))
+                                  Number.isNaN(
+                                    parseInt(selectedWidgetConfig.textRowIndex as string, 10)
+                                  )
                                     ? 0
-                                    : parseInt(selectedWidgetConfig.textRowIndex as string)
+                                    : parseInt(selectedWidgetConfig.textRowIndex as string, 10)
                                 }
                                 onChange={(e) => {
-                                  const val = Math.max(0, parseInt(e.target.value) || 0);
+                                  const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                                   updateWidgetConfig({ textRowIndex: String(val) });
                                 }}
                                 className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none text-xs"
@@ -1179,10 +1246,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     {selectedWidget.widget_type === "GaugeWidget" && (
                       <>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-progress-column`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Progress Column
                           </label>
                           <select
+                            id={`${fieldId}-progress-column`}
                             value={selectedWidgetConfig.progressColumn || ""}
                             onChange={(e) => updateWidgetConfig({ progressColumn: e.target.value })}
                             className="w-full bg-background border border-input rounded px-3 py-1.5 outline-none cursor-pointer"
@@ -1196,10 +1267,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                          <label
+                            htmlFor={`${fieldId}-custom-target`}
+                            className="block text-[10px] font-medium text-muted-foreground mb-1"
+                          >
                             Custom Target Value
                           </label>
                           <input
+                            id={`${fieldId}-custom-target`}
                             type="number"
                             value={selectedWidgetConfig.targetValue || 100}
                             onChange={(e) =>
@@ -1238,8 +1313,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </h4>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">Top</label>
+                              <label
+                                htmlFor={`${fieldId}-margin-top`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
+                                Top
+                              </label>
                               <input
+                                id={`${fieldId}-margin-top`}
                                 type="number"
                                 value={currentMargin.top}
                                 onChange={(e) =>
@@ -1251,10 +1332,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">
+                              <label
+                                htmlFor={`${fieldId}-margin-right`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
                                 Right
                               </label>
                               <input
+                                id={`${fieldId}-margin-right`}
                                 type="number"
                                 value={currentMargin.right}
                                 onChange={(e) =>
@@ -1266,10 +1351,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">
+                              <label
+                                htmlFor={`${fieldId}-margin-bottom`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
                                 Bottom
                               </label>
                               <input
+                                id={`${fieldId}-margin-bottom`}
                                 type="number"
                                 value={currentMargin.bottom}
                                 onChange={(e) =>
@@ -1281,8 +1370,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">Left</label>
+                              <label
+                                htmlFor={`${fieldId}-margin-left`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
+                                Left
+                              </label>
                               <input
+                                id={`${fieldId}-margin-left`}
                                 type="number"
                                 value={currentMargin.left}
                                 onChange={(e) =>
@@ -1312,8 +1407,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           </h4>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">Top</label>
+                              <label
+                                htmlFor={`${fieldId}-padding-top`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
+                                Top
+                              </label>
                               <input
+                                id={`${fieldId}-padding-top`}
                                 type="number"
                                 value={currentPadding.top}
                                 onChange={(e) =>
@@ -1325,10 +1426,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">
+                              <label
+                                htmlFor={`${fieldId}-padding-right`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
                                 Right
                               </label>
                               <input
+                                id={`${fieldId}-padding-right`}
                                 type="number"
                                 value={currentPadding.right}
                                 onChange={(e) =>
@@ -1340,10 +1445,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">
+                              <label
+                                htmlFor={`${fieldId}-padding-bottom`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
                                 Bottom
                               </label>
                               <input
+                                id={`${fieldId}-padding-bottom`}
                                 type="number"
                                 value={currentPadding.bottom}
                                 onChange={(e) =>
@@ -1355,8 +1464,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-[9px] text-muted-foreground">Left</label>
+                              <label
+                                htmlFor={`${fieldId}-padding-left`}
+                                className="block text-[9px] text-muted-foreground"
+                              >
+                                Left
+                              </label>
                               <input
+                                id={`${fieldId}-padding-left`}
                                 type="number"
                                 value={currentPadding.left}
                                 onChange={(e) =>
@@ -1382,10 +1497,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         Borders
                       </h4>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-border-style`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Border Style
                         </label>
                         <select
+                          id={`${fieldId}-border-style`}
                           value={currentStyles.borderStyle || "none"}
                           onChange={(e) =>
                             updateWidgetStyles({
@@ -1402,10 +1521,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-border-size`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Size (px)
                           </label>
                           <input
+                            id={`${fieldId}-border-size`}
                             type="number"
                             value={currentStyles.borderWidth ?? 0}
                             onChange={(e) =>
@@ -1415,10 +1538,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-border-radius`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Radius (px)
                           </label>
                           <input
+                            id={`${fieldId}-border-radius`}
                             type="number"
                             value={currentStyles.borderRadius ?? 8}
                             onChange={(e) =>
@@ -1429,17 +1556,22 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         </div>
                       </div>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-border-color`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Border Color
                         </label>
                         <div className="flex space-x-2 items-center">
                           <input
+                            id={`${fieldId}-border-color`}
                             type="color"
                             value={currentStyles.borderColor || "#333333"}
                             onChange={(e) => updateWidgetStyles({ borderColor: e.target.value })}
                             className="bg-transparent border-0 w-8 h-8 rounded p-0 cursor-pointer"
                           />
                           <input
+                            aria-label="Border color hex value"
                             type="text"
                             value={currentStyles.borderColor || ""}
                             onChange={(e) => updateWidgetStyles({ borderColor: e.target.value })}
@@ -1456,11 +1588,15 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         Background Details
                       </h4>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-background-color`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Solid Color
                         </label>
                         <div className="flex space-x-2 items-center">
                           <input
+                            id={`${fieldId}-background-color`}
                             type="color"
                             value={currentStyles.backgroundColor || "#000000"}
                             onChange={(e) =>
@@ -1469,6 +1605,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                             className="bg-transparent border-0 w-8 h-8 rounded p-0 cursor-pointer"
                           />
                           <input
+                            aria-label="Background color hex value"
                             type="text"
                             value={currentStyles.backgroundColor || ""}
                             onChange={(e) =>
@@ -1480,10 +1617,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         </div>
                       </div>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-image-url`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Image URL
                         </label>
                         <input
+                          id={`${fieldId}-image-url`}
                           type="text"
                           value={currentStyles.backgroundImageUrl || ""}
                           onChange={(e) =>
@@ -1494,10 +1635,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-video-url`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Loop Video URL
                         </label>
                         <input
+                          id={`${fieldId}-video-url`}
                           type="text"
                           value={currentStyles.backgroundVideoUrl || ""}
                           onChange={(e) =>
@@ -1509,10 +1654,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-opacity`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Opacity (%)
                           </label>
                           <input
+                            id={`${fieldId}-opacity`}
                             type="number"
                             min="0"
                             max="100"
@@ -1524,10 +1673,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-blur`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Blur (px)
                           </label>
                           <input
+                            id={`${fieldId}-blur`}
                             type="number"
                             min="0"
                             max="24"
@@ -1547,10 +1700,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         Typography (Text)
                       </h4>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-font-family`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Font Family
                         </label>
                         <select
+                          id={`${fieldId}-font-family`}
                           value={currentStyles.fontFamily || "sans-serif"}
                           onChange={(e) =>
                             updateWidgetStyles({
@@ -1568,10 +1725,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-font-size`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Font Size (px)
                           </label>
                           <input
+                            id={`${fieldId}-font-size`}
                             type="number"
                             value={currentStyles.fontSize ?? 14}
                             onChange={(e) =>
@@ -1581,10 +1742,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="block text-[9px] text-muted-foreground">
+                          <label
+                            htmlFor={`${fieldId}-text-color`}
+                            className="block text-[9px] text-muted-foreground"
+                          >
                             Text Color
                           </label>
                           <input
+                            id={`${fieldId}-text-color`}
                             type="color"
                             value={currentStyles.textColor || "#ffffff"}
                             onChange={(e) => updateWidgetStyles({ textColor: e.target.value })}
@@ -1600,10 +1765,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                         Loop Animations
                       </h4>
                       <div>
-                        <label className="block text-[9px] text-muted-foreground mb-0.5">
+                        <label
+                          htmlFor={`${fieldId}-animation`}
+                          className="block text-[9px] text-muted-foreground mb-0.5"
+                        >
                           Continuous Animation
                         </label>
                         <select
+                          id={`${fieldId}-animation`}
                           value={currentStyles.loopAnimation || "none"}
                           onChange={(e) =>
                             updateWidgetStyles({
@@ -1628,6 +1797,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
 
               <div className="p-4 border-t border-border bg-muted/20">
                 <button
+                  type="button"
                   onClick={() => setSelectedWidgetId(null)}
                   className="w-full bg-primary hover:bg-primary/90 text-primary-foreground py-2 rounded-md font-semibold text-xs transition-colors shadow-sm"
                 >
@@ -1642,6 +1812,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
       {step === 3 && (
         <div className="flex flex-col items-center justify-center p-8 h-full relative">
           <button
+            type="button"
             onClick={() => setStep(2)}
             className="absolute top-6 left-6 flex items-center text-sm text-muted-foreground hover:text-foreground font-medium"
           >
@@ -1678,12 +1849,14 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
 
             <div className="flex space-x-3 w-full mt-6">
               <button
+                type="button"
                 onClick={onCancel}
                 className="flex-1 bg-muted hover:bg-muted/80 text-foreground py-2 rounded-lg font-semibold text-xs transition-colors"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={saveDashboard}
                 className="flex-1 bg-accent text-white hover:scale-[1.02] active:scale-[0.98] py-2 rounded-lg font-semibold text-xs transition-all shadow-md shadow-accent/15"
               >

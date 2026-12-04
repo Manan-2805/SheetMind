@@ -29,6 +29,7 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
             Regenerate Response
           </h2>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-full p-1 hover:bg-white/10"
             style={{ color: "var(--color-text-secondary)" }}
@@ -44,6 +45,7 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
         <div className="mb-4 flex flex-wrap gap-2">
           {REASONS.map((r) => (
             <button
+              type="button"
               key={r}
               onClick={() => setSelectedReason(r)}
               className={`rounded-full px-3 py-1 text-xs font-medium border ${selectedReason === r ? "border-transparent" : ""}`}
@@ -79,6 +81,7 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
 
         <div className="flex justify-end gap-3">
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg px-4 py-2 text-sm font-medium hover:bg-white/5"
             style={{ color: "var(--color-text-secondary)" }}
@@ -86,6 +89,7 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => {
               onSubmit(selectedReason, instruction);
               setInstruction("");

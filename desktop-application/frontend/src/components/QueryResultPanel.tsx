@@ -1,5 +1,5 @@
 import { Download, Loader2, Play } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { generateChart } from "@/api/chatApi";
 import {
@@ -83,6 +83,7 @@ export function QueryResultPanel({
   subtitle,
   result,
 }: QueryResultPanelProps) {
+  const fieldId = useId();
   const [chartType, setChartType] = useState<ChartType>("bar");
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [xKey, setXKey] = useState<string | null>(null);
@@ -217,14 +218,18 @@ export function QueryResultPanel({
               }}
             >
               <div>
-                <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                <label
+                  htmlFor={`${fieldId}-chart-type`}
+                  className="text-ui-label"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
                   Chart Type
                 </label>
                 <Select
                   value={chartType}
                   onValueChange={(value) => setChartType(value as ChartType)}
                 >
-                  <SelectTrigger className="mt-1 w-full">
+                  <SelectTrigger id={`${fieldId}-chart-type`} className="mt-1 w-full">
                     <SelectValue placeholder="Select type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -238,11 +243,15 @@ export function QueryResultPanel({
               </div>
 
               <div>
-                <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                <label
+                  htmlFor={`${fieldId}-x-axis`}
+                  className="text-ui-label"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
                   {chartType === "histogram" ? "Column to Bin" : "X Axis"}
                 </label>
                 <Select value={xKey ?? ""} onValueChange={(value) => setXKey(value)}>
-                  <SelectTrigger className="mt-1 w-full">
+                  <SelectTrigger id={`${fieldId}-x-axis`} className="mt-1 w-full">
                     <SelectValue placeholder="Select column" />
                   </SelectTrigger>
                   <SelectContent>
@@ -257,11 +266,15 @@ export function QueryResultPanel({
 
               {chartType !== "histogram" && (
                 <div>
-                  <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                  <label
+                    htmlFor={`${fieldId}-y-axis`}
+                    className="text-ui-label"
+                    style={{ color: "var(--color-text-secondary)" }}
+                  >
                     {chartType === "heatmap" || chartType === "pivot" ? "Y Axis (Rows)" : "Y Axis"}
                   </label>
                   <Select value={yKey ?? ""} onValueChange={(value) => setYKey(value)}>
-                    <SelectTrigger className="mt-1 w-full">
+                    <SelectTrigger id={`${fieldId}-y-axis`} className="mt-1 w-full">
                       <SelectValue placeholder="Select column" />
                     </SelectTrigger>
                     <SelectContent>
@@ -279,11 +292,15 @@ export function QueryResultPanel({
 
               {(chartType === "heatmap" || chartType === "pivot") && (
                 <div>
-                  <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                  <label
+                    htmlFor={`${fieldId}-chart-value`}
+                    className="text-ui-label"
+                    style={{ color: "var(--color-text-secondary)" }}
+                  >
                     Value (Numeric)
                   </label>
                   <Select value={valueKey ?? ""} onValueChange={(value) => setValueKey(value)}>
-                    <SelectTrigger className="mt-1 w-full">
+                    <SelectTrigger id={`${fieldId}-chart-value`} className="mt-1 w-full">
                       <SelectValue placeholder="Select numeric column" />
                     </SelectTrigger>
                     <SelectContent>
@@ -300,12 +317,20 @@ export function QueryResultPanel({
               )}
 
               <div>
-                <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                <span
+                  id={`${fieldId}-palette`}
+                  className="text-ui-label"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
                   Palette
-                </label>
-                <div className="mt-2 flex flex-wrap gap-2">
+                </span>
+                <fieldset
+                  aria-labelledby={`${fieldId}-palette`}
+                  className="mt-2 flex flex-wrap gap-2"
+                >
                   {PALETTES.map((paletteOption, index) => (
                     <button
+                      type="button"
                       key={paletteOption.name}
                       onClick={() => setPaletteIndex(index)}
                       className="rounded-full px-3 py-1 text-ui-label transition-all duration-[120ms]"
@@ -323,11 +348,12 @@ export function QueryResultPanel({
                       {paletteOption.name}
                     </button>
                   ))}
-                </div>
+                </fieldset>
               </div>
 
               <div className="mt-2">
                 <button
+                  type="button"
                   onClick={handleGenerate}
                   disabled={isGenerating}
                   className="flex w-full items-center justify-center gap-2 rounded-lg py-2 text-body-em transition-all duration-[120ms] active:scale-[0.98]"
@@ -389,6 +415,7 @@ export function QueryResultPanel({
               {chartImageUrl && (
                 <div className="flex justify-end gap-2">
                   <button
+                    type="button"
                     onClick={() => handleDownload("PNG")}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms] active:scale-[0.98]"
                     style={{
@@ -401,6 +428,7 @@ export function QueryResultPanel({
                     Download PNG
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDownload("SVG")}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms] active:scale-[0.98]"
                     style={{

@@ -17,7 +17,8 @@ export function EditorSheetTabs({ sheets, activeIndex, onSwitch }: EditorSheetTa
         const isActive = index === activeIndex;
         return (
           <button
-            key={sheet.sheetName + index}
+            type="button"
+            key={sheet.sheetName}
             onClick={() => onSwitch(index)}
             className="flex h-full min-w-[80px] max-w-[160px] items-center px-4 transition-colors relative"
             style={{
@@ -38,6 +39,7 @@ export function EditorSheetTabs({ sheets, activeIndex, onSwitch }: EditorSheetTa
       })}
 
       <button
+        type="button"
         disabled
         className="flex h-full w-9 items-center justify-center text-tertiary opacity-50 cursor-not-allowed group relative"
         title="Add sheet coming in a future version"

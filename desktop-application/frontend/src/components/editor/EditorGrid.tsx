@@ -159,6 +159,7 @@ export function EditorGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const isInitialized = useRef(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Initialize Univer for this workbook only. Later effects synchronize sheet changes without discarding its state.
   useEffect(() => {
     if (!containerRef.current || isInitialized.current) return;
     isInitialized.current = true;

@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -33,6 +33,7 @@ interface UploadingFile {
 }
 
 export function DataSourcesPage() {
+  const fieldId = useId();
   const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [sources, setSources] = useState<DataSource[]>([]);
@@ -164,7 +165,7 @@ export function DataSourcesPage() {
 
     // Filter to supported extensions
     const filteredFiles = fileArr.filter((file) => {
-      const ext = "." + file.name.split(".").pop()?.toLowerCase();
+      const ext = `.${file.name.split(".").pop()?.toLowerCase()}`;
       return supportedExtensions.includes(ext);
     });
 
@@ -384,6 +385,7 @@ export function DataSourcesPage() {
             />
             {(dateFrom || dateTo) && (
               <button
+                type="button"
                 onClick={() => {
                   setDateFrom("");
                   setDateTo("");
@@ -401,6 +403,7 @@ export function DataSourcesPage() {
 
             {selectedIds.length > 0 && (
               <button
+                type="button"
                 onClick={handleBulkDelete}
                 disabled={isBulkDeleting}
                 className="flex h-10 items-center gap-2 rounded-lg bg-destructive px-4 text-body-em text-white shadow-lg shadow-destructive/20 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
@@ -410,6 +413,7 @@ export function DataSourcesPage() {
             )}
 
             <button
+              type="button"
               onClick={() => setIsUploadModalOpen(true)}
               className="flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-body-em text-white shadow-lg shadow-accent/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
@@ -540,13 +544,20 @@ export function DataSourcesPage() {
                       <tr
                         className="desktop-table-row group cursor-pointer"
                         data-selected={selectedIds.includes(src.id)}
-                        onClick={() => toggleExpand(src.id)}
+                        onClick={(event) => {
+                          if (
+                            !(event.target instanceof Element) ||
+                            !event.target.closest("td:first-child")
+                          ) {
+                            toggleExpand(src.id);
+                          }
+                        }}
                         style={{
                           height: 48,
                           borderBottom: "1px solid var(--color-border-subtle)",
                         }}
                       >
-                        <td className="px-4 py-2 w-12" onClick={(e) => e.stopPropagation()}>
+                        <td className="px-4 py-2 w-12">
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(src.id)}
@@ -563,6 +574,7 @@ export function DataSourcesPage() {
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-2">
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 toggleExpand(src.id);
@@ -631,6 +643,7 @@ export function DataSourcesPage() {
                             {src.status === "completed" && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openPreview(src.id);
@@ -649,6 +662,7 @@ export function DataSourcesPage() {
                                   <Eye size={13} /> Preview
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     navigate(`/excel-editor?fileId=${src.id}`);
@@ -669,6 +683,7 @@ export function DataSourcesPage() {
                               </>
                             )}
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handleDelete(src);
@@ -726,6 +741,7 @@ export function DataSourcesPage() {
                             <td className="px-4 py-2" />
                             <td className="px-4 py-2">
                               <button
+                                type="button"
                                 onClick={() => openPreview(src.id, sheet.sheet_name)}
                                 className="flex items-center gap-1 text-ui-label transition-colors duration-[120ms]"
                                 style={{ color: "var(--color-text-tertiary)" }}
@@ -778,6 +794,7 @@ export function DataSourcesPage() {
           >
             {(["files", "folder", "url"] as const).map((tab) => (
               <button
+                type="button"
                 key={tab}
                 onClick={() => setUploadTab(tab)}
                 className="flex-1 rounded-lg py-2 text-xs font-semibold capitalize transition-all"
@@ -794,6 +811,7 @@ export function DataSourcesPage() {
           </div>
 
           {uploadTab === "files" && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: The browse button supplies the keyboard alternative to dropping files.
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -804,7 +822,6 @@ export function DataSourcesPage() {
                 handleDrop(e);
                 setIsUploadModalOpen(false);
               }}
-              onClick={() => fileInputRef.current?.click()}
               className="flex cursor-pointer flex-col items-center justify-center rounded-xl py-12 transition-all duration-[120ms]"
               style={{
                 border: `2px dashed ${isDragging ? "var(--color-accent)" : "var(--color-border-default)"}`,
@@ -831,6 +848,13 @@ export function DataSourcesPage() {
               <p className="text-ui-label mt-2" style={{ color: "var(--color-text-tertiary)" }}>
                 .xlsx and .csv supported
               </p>
+              <button
+                type="button"
+                className="mt-2 rounded px-3 py-1 text-body-em"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Browse files
+              </button>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -848,6 +872,7 @@ export function DataSourcesPage() {
           )}
 
           {uploadTab === "folder" && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: The browse button supplies the keyboard alternative to dropping files.
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -858,7 +883,6 @@ export function DataSourcesPage() {
                 handleDrop(e);
                 setIsUploadModalOpen(false);
               }}
-              onClick={() => folderInputRef.current?.click()}
               className="flex cursor-pointer flex-col items-center justify-center rounded-xl py-12 transition-all duration-[120ms]"
               style={{
                 border: `2px dashed ${isDragging ? "var(--color-accent)" : "var(--color-border-default)"}`,
@@ -885,6 +909,13 @@ export function DataSourcesPage() {
               <p className="text-ui-label mt-2" style={{ color: "var(--color-text-tertiary)" }}>
                 Supported files will be filtered and imported
               </p>
+              <button
+                type="button"
+                className="mt-2 rounded px-3 py-1 text-body-em"
+                onClick={() => folderInputRef.current?.click()}
+              >
+                Browse folders
+              </button>
               <input
                 ref={folderInputRef}
                 type="file"
@@ -907,10 +938,15 @@ export function DataSourcesPage() {
           {uploadTab === "url" && (
             <div className="flex flex-col gap-4 py-4">
               <div className="flex flex-col gap-2">
-                <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                <label
+                  htmlFor={`${fieldId}-file-url`}
+                  className="text-ui-label"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
                   FILE URL
                 </label>
                 <input
+                  id={`${fieldId}-file-url`}
                   type="text"
                   placeholder="https://example.com/dataset.xlsx"
                   value={urlInput}
@@ -924,6 +960,7 @@ export function DataSourcesPage() {
                 />
               </div>
               <button
+                type="button"
                 onClick={handleUrlUpload}
                 disabled={isUrlUploading || !urlInput.trim()}
                 className="w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition-all active:scale-[0.99]"
@@ -955,6 +992,7 @@ export function DataSourcesPage() {
               <div className="mt-2 flex flex-wrap gap-2">
                 {previewSource?.sheets.map((s) => (
                   <button
+                    type="button"
                     key={s.sheet_name}
                     onClick={() => openPreview(previewSource.id, s.sheet_name)}
                     className={`rounded-full px-3 py-1 text-xs font-medium transition-all ${
@@ -971,6 +1009,7 @@ export function DataSourcesPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => previewSource && navigate(`/excel-editor?fileId=${previewSource.id}`)}
               className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >

@@ -210,6 +210,7 @@ export function SavedQueriesPage() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setFavoriteOnly((prev) => !prev)}
                   className="rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-[120ms]"
                   style={{
@@ -267,6 +268,7 @@ export function SavedQueriesPage() {
                 </div>
                 {(searchText || dateFrom || dateTo) && (
                   <button
+                    type="button"
                     onClick={() => {
                       setSearchText("");
                       setDateFrom("");
@@ -289,6 +291,7 @@ export function SavedQueriesPage() {
           {isLoading ? (
             <div className="flex flex-col gap-4">
               {Array.from({ length: 3 }).map((_, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Loading placeholders are fixed and never reorder.
                 <SkeletonQueryCard key={i} />
               ))}
             </div>
@@ -327,6 +330,7 @@ export function SavedQueriesPage() {
                             }}
                           />
                           <button
+                            type="button"
                             onClick={() => confirmRename(query)}
                             className="shrink-0 rounded p-1.5"
                             style={{ backgroundColor: "var(--color-accent)", color: "#fff" }}
@@ -334,6 +338,7 @@ export function SavedQueriesPage() {
                             <Check size={12} />
                           </button>
                           <button
+                            type="button"
                             onClick={cancelRename}
                             className="shrink-0 rounded p-1.5"
                             style={{
@@ -349,6 +354,7 @@ export function SavedQueriesPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <button
+                                type="button"
                                 onClick={() => handleToggleFavorite(query)}
                                 className="-ml-1 shrink-0 rounded-full p-1"
                                 style={{
@@ -397,6 +403,7 @@ export function SavedQueriesPage() {
                         <div className="desktop-list-actions">
                           {!isEditing && (
                             <button
+                              type="button"
                               onClick={() => startRename(query)}
                               className="desktop-list-action"
                               style={{ color: "var(--color-text-secondary)" }}
@@ -405,6 +412,7 @@ export function SavedQueriesPage() {
                             </button>
                           )}
                           <button
+                            type="button"
                             onClick={() => void handleDelete(query)}
                             className="desktop-list-action"
                             style={{ color: "var(--color-text-tertiary)" }}
@@ -412,6 +420,7 @@ export function SavedQueriesPage() {
                             Delete
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleRun(query, 1, pageSize)}
                             disabled={runningId === query.id}
                             className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
@@ -441,6 +450,7 @@ export function SavedQueriesPage() {
         <div className="h-14 border-b border-border flex items-center px-6 shrink-0 gap-3 justify-between">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setIsSidebarCollapsed((prev) => !prev)}
               className="p-1.5 rounded-lg hover:bg-bg-hover transition-colors"
               style={{
@@ -466,6 +476,7 @@ export function SavedQueriesPage() {
           {activeResult && (
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setChartModalOpen(true)}
                 className="rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
                 style={{
@@ -477,6 +488,7 @@ export function SavedQueriesPage() {
                 Build Chart
               </button>
               <button
+                type="button"
                 onClick={handleExport}
                 disabled={isExporting}
                 className="rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
@@ -536,6 +548,7 @@ export function SavedQueriesPage() {
 
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, 1, pageSize);
@@ -547,6 +560,7 @@ export function SavedQueriesPage() {
                   <ChevronsLeft size={16} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, currentPage - 1, pageSize);
@@ -563,6 +577,7 @@ export function SavedQueriesPage() {
                 </span>
 
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, currentPage + 1, pageSize);
@@ -574,6 +589,7 @@ export function SavedQueriesPage() {
                   <ChevronRight size={16} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery)

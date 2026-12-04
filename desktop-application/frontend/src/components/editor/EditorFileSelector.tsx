@@ -62,6 +62,7 @@ export function EditorFileSelector({
             <div className="flex flex-col items-center py-8 text-center">
               <p className="text-sm text-tertiary">No files uploaded yet.</p>
               <button
+                type="button"
                 onClick={onGoToDataSources}
                 className="mt-2 text-sm font-medium text-accent hover:underline"
               >

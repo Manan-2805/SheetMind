@@ -17,7 +17,7 @@ export const KpiWidget: React.FC<KpiWidgetProps> = ({ widget, result }) => {
     );
   }
 
-  if (!result?.data || !result.data.rows) {
+  if (!result?.data?.rows) {
     return (
       <div className="p-4 text-muted-foreground h-full flex items-center justify-center text-sm">
         Loading...

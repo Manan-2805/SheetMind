@@ -17,7 +17,7 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({ widget, result }) => {
     );
   }
 
-  if (!result?.data || !result.data.rows) {
+  if (!result?.data?.rows) {
     return (
       <div className="p-4 text-muted-foreground h-full flex items-center justify-center text-sm">
         Loading...
@@ -54,7 +54,11 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({ widget, result }) => {
       </div>
 
       <div className="relative flex items-center justify-center w-24 h-24">
-        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+        <svg
+          aria-hidden="true"
+          className="w-full h-full transform -rotate-90"
+          viewBox="0 0 100 100"
+        >
           <circle
             cx="50"
             cy="50"

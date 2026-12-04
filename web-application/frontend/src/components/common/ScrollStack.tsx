@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'framer-motion';
 import Lenis from 'lenis';
 import type React from 'react';
 import type { ReactNode } from 'react';
@@ -54,6 +55,7 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
   useWindowScroll = false,
   onStackComplete,
 }) => {
+  const reduceMotion = useReducedMotion();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stackCompletedRef = useRef(false);
   const animationFrameRef = useRef<number | null>(null);
@@ -296,10 +298,12 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       }
       card.style.transform = 'none';
       card.style.filter = '';
-      card.style.willChange = 'transform, filter';
+      card.style.willChange = reduceMotion ? '' : 'transform, filter';
       card.style.transformOrigin = 'top center';
       card.style.backfaceVisibility = 'hidden';
     });
+
+    if (reduceMotion) return;
 
     // Measure and cache offsets now that transforms are cleared
     if (useWindowScroll) {
@@ -334,7 +338,7 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       transformsCache.clear();
       isUpdatingRef.current = false;
     };
-  }, [itemDistance, useWindowScroll, setupLenis, updateCardTransforms]);
+  }, [itemDistance, reduceMotion, useWindowScroll, setupLenis, updateCardTransforms]);
 
   // When useWindowScroll is true, this div is a non-scrolling flow container
   const containerClass = useWindowScroll

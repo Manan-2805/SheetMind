@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { createPortal } from "react-dom";
 
-import { type Toast, type ToastType, useToast } from "@/hooks/useToast";
+import { type Toast as ToastData, type ToastType, useToast } from "@/hooks/useToast";
 import { cn } from "@/utils/cn";
 
 const TYPE_COLORS: Record<ToastType, string> = {
@@ -12,7 +12,7 @@ const TYPE_COLORS: Record<ToastType, string> = {
 };
 
 interface ToastItemProps {
-  toast: Toast;
+  toast: ToastData;
   onRemove: (id: string) => void;
 }
 
@@ -42,6 +42,7 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
           )}
         </div>
         <button
+          type="button"
           onClick={() => onRemove(toast.id)}
           className="shrink-0 rounded p-0.5 transition-colors duration-[120ms]"
           style={{ color: "var(--color-text-tertiary)" }}
@@ -66,7 +67,7 @@ export function Toast() {
   return createPortal(
     <div
       className="fixed bottom-4 right-4 z-50 flex flex-col gap-2"
-      aria-live="polite"
+      role="status"
       aria-label="Notifications"
     >
       {toasts.map((toast) => (

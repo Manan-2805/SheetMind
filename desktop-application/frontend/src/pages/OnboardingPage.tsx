@@ -1,5 +1,5 @@
 import { ChevronRight, Trash2, UserPlus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { deleteUser, listUsers, setupUser, type UserInfo } from "@/api/authApi";
 import logo from "@/assets/logo.png";
@@ -12,6 +12,7 @@ interface OnboardingPageProps {
 }
 
 export function OnboardingPage({ onComplete }: OnboardingPageProps) {
+  const focusOnMount = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
   const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [existingUsers, setExistingUsers] = useState<UserInfo[]>([]);
@@ -155,6 +156,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
             style={{ border: "1px solid var(--color-border-default)" }}
           >
             <button
+              type="button"
               onClick={() => setMode("select")}
               className="flex-1 py-2 text-body transition-colors duration-[120ms]"
               style={{
@@ -165,6 +167,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
               Select User
             </button>
             <button
+              type="button"
               onClick={() => setMode("new")}
               className="flex-1 py-2 text-body transition-colors duration-[120ms]"
               style={{
@@ -191,6 +194,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
                 }}
               >
                 <button
+                  type="button"
                   disabled={isLoading}
                   onClick={() => !isLoading && handleSelectUser(user.username)}
                   className="flex flex-1 items-center gap-3 text-left outline-none min-w-0"
@@ -213,6 +217,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
 
                 <div className="flex items-center gap-1">
                   <button
+                    type="button"
                     disabled={isLoading}
                     onClick={() => void handleDeleteUser(user.username)}
                     className="flex h-7 w-7 items-center justify-center rounded-md text-red-500 hover:bg-red-500/10 active:scale-95 transition-all duration-150"
@@ -243,7 +248,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
                 placeholder="e.g. Alex Chen"
-                autoFocus
+                ref={focusOnMount}
                 className="w-full rounded-lg px-3 py-2 text-body outline-none transition-all duration-[120ms]"
                 style={{
                   backgroundColor: "var(--color-bg-hover)",

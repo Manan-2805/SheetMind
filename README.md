@@ -7,7 +7,7 @@ SheetMind helps you explore spreadsheets with natural-language queries, build da
 
 ## Install the desktop app
 
-Download the installer and `SHA256SUMS` from [GitHub Releases](https://github.com/Manan-2805/SheetMind/releases).
+Download a test installer from a completed [GitHub Actions packaging run](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml). Published versions and their `SHA256SUMS` appear in [GitHub Releases](https://github.com/Manan-2805/SheetMind/releases).
 
 | Platform | Installer |
 | --- | --- |

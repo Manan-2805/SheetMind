@@ -156,6 +156,7 @@ export function Sidebar({
         <TooltipTrigger
           render={
             <button
+              type="button"
               onClick={handleLogout}
               className="flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-[120ms] active:scale-[0.97]"
               style={{ color: "var(--desktop-nav-icon)" }}

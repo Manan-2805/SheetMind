@@ -41,6 +41,7 @@ export function ChatInput({
 
   const referencedFiles = useMemo(() => extractReferencedFiles(value, files), [value, files]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Measure the textarea after each controlled value change.
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
@@ -70,7 +71,7 @@ export function ChatInput({
     const ta = textareaRef.current;
     if (!ta) return;
     const pos = ta.selectionStart ?? value.length;
-    const next = value.slice(0, pos) + "#" + value.slice(pos);
+    const next = `${value.slice(0, pos)}#${value.slice(pos)}`;
     onChange(next);
     detectTrigger(next, pos + 1);
     setTimeout(() => {
@@ -111,9 +112,10 @@ export function ChatInput({
 
       {followups.length > 0 && !isLoading && (
         <div className="flex flex-wrap gap-2 mb-3">
-          {followups.map((text, i) => (
+          {followups.map((text) => (
             <button
-              key={i}
+              type="button"
+              key={text}
               onClick={() => onFollowupClick?.(text)}
               className="rounded-full px-4 py-1.5 text-ui-label transition-all duration-[120ms] border animate-in fade-in slide-in-from-bottom-1 hover:scale-[1.02] active:scale-[0.98]"
               style={{
@@ -140,6 +142,7 @@ export function ChatInput({
       <div className="desktop-glass rounded-2xl focus-within:ring-2 focus-within:ring-[color:var(--color-accent)]">
         <div className="flex items-start gap-2 px-4 py-3">
           <button
+            type="button"
             onClick={handleHashButtonClick}
             className="mt-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-[120ms]"
             style={{

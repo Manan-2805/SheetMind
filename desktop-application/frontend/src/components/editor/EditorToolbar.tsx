@@ -46,10 +46,11 @@ export function EditorToolbar({
           className="h-7 w-8 rounded border border-border-default bg-bg-base px-1 text-xs outline-none"
         />
         <button
+          type="button"
           onClick={() =>
             onFreeze(
-              parseInt(freezeRRef.current?.value || "0"),
-              parseInt(freezeCRef.current?.value || "0")
+              parseInt(freezeRRef.current?.value || "0", 10),
+              parseInt(freezeCRef.current?.value || "0", 10)
             )
           }
           className="text-[11px] font-medium text-accent hover:underline px-1"
@@ -61,16 +62,26 @@ export function EditorToolbar({
       <div className={separatorClass} />
 
       {/* Structure Controls */}
-      <button onClick={onAddRow} className={toolbarBtnClass} title="Add Row Below">
+      <button type="button" onClick={onAddRow} className={toolbarBtnClass} title="Add Row Below">
         <PlusSquare className="h-3.5 w-3.5" />
       </button>
-      <button onClick={onDeleteRow} className={toolbarBtnClass} title="Delete Selected Rows">
+      <button
+        type="button"
+        onClick={onDeleteRow}
+        className={toolbarBtnClass}
+        title="Delete Selected Rows"
+      >
         <MinusSquare className="h-3.5 w-3.5 text-destructive" />
       </button>
-      <button onClick={onAddCol} className={toolbarBtnClass} title="Add Column Right">
+      <button type="button" onClick={onAddCol} className={toolbarBtnClass} title="Add Column Right">
         <PlusSquare className="h-3.5 w-3.5 rotate-90" />
       </button>
-      <button onClick={onDeleteCol} className={toolbarBtnClass} title="Delete Selected Columns">
+      <button
+        type="button"
+        onClick={onDeleteCol}
+        className={toolbarBtnClass}
+        title="Delete Selected Columns"
+      >
         <MinusSquare className="h-3.5 w-3.5 text-destructive rotate-90" />
       </button>
     </div>

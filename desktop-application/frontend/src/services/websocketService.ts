@@ -1,9 +1,20 @@
 import { datasourceSocketUrl } from "@/api/apiUrl";
 
+interface SourceStatus {
+  id: string;
+  status: string;
+  error_message: string | null;
+}
+
+type SocketMessage = (
+  | { type: "status_update"; data: SourceStatus[] }
+  | { type: "sql_retry"; attempt: number; max: number; error: string }
+  | { type: "chat_status"; status: string }
+) & { session_id?: string };
+
 class WebSocketService {
   private socket: WebSocket | null = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private listeners: Set<(data: any) => void> = new Set();
+  private listeners: Set<(data: SocketMessage) => void> = new Set();
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   private username: string = "default";
   private isConnecting: boolean = false;
@@ -31,12 +42,11 @@ class WebSocketService {
 
       this.socket.onopen = () => {
         this.isConnecting = false;
-        console.log("[WebSocket] Connection established");
       };
 
       this.socket.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
+          const data: SocketMessage = JSON.parse(event.data);
           if (import.meta.env.DEV) {
             console.debug("[WebSocketEvent]", data.type || "unknown_event", data);
           }
@@ -52,10 +62,9 @@ class WebSocketService {
         }
       };
 
-      this.socket.onclose = (event) => {
+      this.socket.onclose = () => {
         this.isConnecting = false;
         this.socket = null;
-        console.log("[WebSocket] Connection closed, scheduling reconnect in 3s...", event);
         this.scheduleReconnect();
       };
 
@@ -78,14 +87,12 @@ class WebSocketService {
     }, 3000);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  public addListener(listener: (data: any) => void) {
+  public addListener(listener: (data: SocketMessage) => void) {
     this.listeners.add(listener);
     return () => this.removeListener(listener);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  public removeListener(listener: (data: any) => void) {
+  public removeListener(listener: (data: SocketMessage) => void) {
     this.listeners.delete(listener);
   }
 

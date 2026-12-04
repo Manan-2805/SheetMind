@@ -20,6 +20,7 @@ export function ChatMessageMeta({ message }: ChatMessageMetaProps) {
   const totalTokens =
     message.total_tokens ?? (message.token_count_input || 0) + (message.token_count_output || 0);
 
+  const confidence = message.confidence_score;
   return (
     <div
       className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-md p-2 text-ui-label"
@@ -77,18 +78,18 @@ export function ChatMessageMeta({ message }: ChatMessageMetaProps) {
         {totalTokens || "N/A"}
       </span>
 
-      {message.confidence_score != null && (
+      {confidence != null && (
         <>
           <span style={{ color: "var(--color-text-tertiary)" }}>Confidence</span>
           <span className="flex items-center justify-end gap-1">
-            {Array.from({ length: 5 }).map((_, i) => (
+            {[1, 2, 3, 4, 5].map((level) => (
               <div
-                key={i}
+                key={level}
                 className="h-2 w-2 rounded-full"
                 style={{
                   backgroundColor:
-                    i < message.confidence_score!
-                      ? getConfidenceColor(message.confidence_score!)
+                    level <= Math.ceil(confidence)
+                      ? getConfidenceColor(confidence)
                       : "var(--color-border-default)",
                 }}
               />

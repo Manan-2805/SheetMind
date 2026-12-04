@@ -1,6 +1,6 @@
 import { Edit2, LayoutTemplate, Plus, Star, Trash2 } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAppDialog } from "@/hooks/useAppDialog";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../../api/dashboardsApi";
@@ -20,27 +20,25 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("name");
 
-  const loadDashboards = async (q = search) => {
+  const loadDashboards = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await dashboardsApi.listDashboards(q, filter, sort);
+      const data = await dashboardsApi.listDashboards(search, filter, sort);
       setDashboards(data);
     } catch (e) {
       console.error("Failed to load dashboards", e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, filter, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadDashboards();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, sort]);
+  }, [loadDashboards]);
 
   const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearch(e.target.value);
-    loadDashboards(e.target.value);
   };
 
   const toggleFavorite = async (id: string, current: boolean) => {
@@ -83,6 +81,7 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
       <div className="flex flex-col items-center justify-center h-full space-y-4">
         <div className="text-muted-foreground">No dashboards yet. Create your first one.</div>
         <button
+          type="button"
           onClick={onCreate}
           className="bg-accent hover:scale-[1.02] active:scale-[0.98] text-white px-4 py-2 rounded-md font-medium flex items-center space-x-2 transition-all shadow-lg shadow-accent/20"
         >
@@ -98,6 +97,7 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
       <div className="flex items-center justify-between p-6 border-b border-border">
         <h1 className="text-2xl font-bold">Dashboards</h1>
         <button
+          type="button"
           onClick={onCreate}
           className="bg-accent hover:scale-[1.02] active:scale-[0.98] text-white px-4 py-2 rounded-md font-medium flex items-center space-x-2 transition-all shadow-lg shadow-accent/20"
         >
@@ -151,19 +151,28 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
               <tr
                 key={db.id}
                 className="border-b border-border hover:bg-muted/50 group transition-colors cursor-pointer"
-                onClick={() => onView(db.id)}
+                onClick={(event) => {
+                  if (!(event.target instanceof Element) || !event.target.closest("button")) {
+                    onView(db.id);
+                  }
+                }}
               >
-                <td
-                  className="py-4"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(db.id, db.is_favorite);
-                  }}
-                >
-                  <Star
-                    size={18}
-                    className={`cursor-pointer transition-colors ${db.is_favorite ? "text-yellow-400 fill-yellow-400" : "text-muted-foreground hover:text-foreground"}`}
-                  />
+                <td className="py-4">
+                  <button
+                    type="button"
+                    aria-label="Favorite dashboard"
+                    aria-pressed={db.is_favorite}
+                    onClick={() => toggleFavorite(db.id, db.is_favorite)}
+                  >
+                    <Star
+                      size={18}
+                      className={
+                        db.is_favorite
+                          ? "text-yellow-400 fill-yellow-400"
+                          : "text-muted-foreground hover:text-foreground"
+                      }
+                    />
+                  </button>
                 </td>
                 <td className="py-4 font-medium">{db.title}</td>
                 <td className="py-4 text-center">
@@ -178,8 +187,9 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
                   {formatAbsoluteDateTime(db.created_at)}
                 </td>
                 <td className="py-4 text-right pr-4">
-                  <div className="flex justify-end space-x-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex justify-end space-x-2">
                     <button
+                      type="button"
                       onClick={() => onView(db.id)}
                       className="p-2 text-muted-foreground hover:text-accent transition-colors"
                       title="View"
@@ -187,6 +197,7 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
                       <LayoutTemplate size={16} />
                     </button>
                     <button
+                      type="button"
                       onClick={() => onRedesign(db.id)}
                       className="p-2 text-muted-foreground hover:text-accent transition-colors"
                       title="Redesign"
@@ -194,6 +205,7 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
                       <Edit2 size={16} />
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleDelete(db.id)}
                       className="p-2 text-muted-foreground hover:text-red-500 transition-colors"
                       title="Delete"

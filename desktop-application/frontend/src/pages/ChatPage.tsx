@@ -1,5 +1,5 @@
 import { Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { exportMessage, getMessageData, setMessageFeedback } from "@/api/chatApi";
 import { getDataSources } from "@/api/dataSourcesApi";
 import { createSavedQuery, generateLabel } from "@/api/savedQueriesApi";
@@ -29,7 +29,7 @@ interface ChatPageProps {
   sourceSheetIds: string[] | null;
   onUpdateSources: (ids: string[]) => Promise<void>;
   loadSessions: () => Promise<void>;
-  startNewChat: () => void | Promise<unknown>;
+  startNewChat: () => void;
   activeSessionId: string | null;
   sessionTitle?: string;
   hasOlderMessages?: boolean;
@@ -80,6 +80,8 @@ export function ChatPage({
   onFollowupClick,
   sqlRetryStatus,
 }: ChatPageProps) {
+  const focusOnMount = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  const fieldId = useId();
   const [inputValue, setInputValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollAnchor = useRef<{ first: string | undefined; top: number; height: number } | null>(
@@ -737,15 +739,19 @@ export function ChatPage({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
-          onClick={() => setSqlModal(null)}
         >
+          <button
+            type="button"
+            aria-label="Dismiss SQL preview"
+            className="absolute inset-0"
+            onClick={() => setSqlModal(null)}
+          />
           <div
-            className="desktop-overlay w-full max-w-2xl rounded-xl overflow-hidden"
+            className="desktop-overlay relative w-full max-w-2xl rounded-xl overflow-hidden"
             style={{
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="flex items-center justify-between px-5 py-4"
@@ -755,6 +761,7 @@ export function ChatPage({
                 Generated SQL
               </h3>
               <button
+                type="button"
                 onClick={() => setSqlModal(null)}
                 className="rounded-md p-1 transition-colors"
                 style={{ color: "var(--color-text-tertiary)" }}
@@ -792,6 +799,7 @@ export function ChatPage({
               style={{ borderTop: "1px solid var(--color-border-default)" }}
             >
               <button
+                type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(sqlModal.sql);
                   addToast({
@@ -806,6 +814,7 @@ export function ChatPage({
                 Copy SQL
               </button>
               <button
+                type="button"
                 onClick={() => setSqlModal(null)}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms]"
                 style={{
@@ -826,15 +835,19 @@ export function ChatPage({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
-          onClick={() => setSaveModal(null)}
         >
+          <button
+            type="button"
+            aria-label="Dismiss save query"
+            className="absolute inset-0"
+            onClick={() => setSaveModal(null)}
+          />
           <div
-            className="desktop-overlay w-full max-w-md rounded-xl overflow-hidden"
+            className="desktop-overlay relative w-full max-w-md rounded-xl overflow-hidden"
             style={{
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="flex items-center justify-between px-5 py-4"
@@ -844,6 +857,7 @@ export function ChatPage({
                 Save Query
               </h3>
               <button
+                type="button"
                 onClick={() => setSaveModal(null)}
                 className="rounded-md p-1 transition-colors"
                 style={{ color: "var(--color-text-tertiary)" }}
@@ -864,6 +878,7 @@ export function ChatPage({
             <div className="p-5 flex flex-col gap-4">
               <div>
                 <label
+                  htmlFor={`${fieldId}-query-name`}
                   className="text-ui-label mb-2 block"
                   style={{ color: "var(--color-text-secondary)" }}
                 >
@@ -871,11 +886,12 @@ export function ChatPage({
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id={`${fieldId}-query-name`}
                     type="text"
                     value={saveLabel}
                     onChange={(e) => setSaveLabel(e.target.value)}
                     placeholder="e.g. Top customers by revenue"
-                    autoFocus
+                    ref={focusOnMount}
                     className="flex-1 rounded-lg px-3 py-2 text-body outline-none"
                     style={{
                       backgroundColor: "var(--color-bg-hover)",
@@ -894,6 +910,7 @@ export function ChatPage({
                     }}
                   />
                   <button
+                    type="button"
                     onClick={handleAIGenerateLabel}
                     disabled={isGeneratingLabel}
                     title="Auto-generate label using AI"
@@ -913,13 +930,14 @@ export function ChatPage({
               </div>
 
               {saveModal.msg.sql_generated && (
-                <div>
-                  <label
+                <section aria-labelledby={`${fieldId}-sql-preview`}>
+                  <span
+                    id={`${fieldId}-sql-preview`}
                     className="text-ui-label mb-1.5 block"
                     style={{ color: "var(--color-text-tertiary)" }}
                   >
                     SQL PREVIEW
-                  </label>
+                  </span>
                   <pre
                     className="rounded-lg p-3 overflow-x-auto"
                     style={{
@@ -935,7 +953,7 @@ export function ChatPage({
                   >
                     {saveModal.msg.sql_generated}
                   </pre>
-                </div>
+                </section>
               )}
             </div>
 
@@ -944,6 +962,7 @@ export function ChatPage({
               style={{ borderTop: "1px solid var(--color-border-default)" }}
             >
               <button
+                type="button"
                 onClick={handleConfirmSave}
                 disabled={!saveLabel.trim() || isSavingQuery}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms] active:scale-[0.97]"
@@ -959,6 +978,7 @@ export function ChatPage({
                 {isSavingQuery ? "Saving..." : "Save Query"}
               </button>
               <button
+                type="button"
                 onClick={() => setSaveModal(null)}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms]"
                 style={{
