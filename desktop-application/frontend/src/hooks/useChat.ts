@@ -5,8 +5,8 @@ import {
   createSession,
   deleteMessageBranch,
   editMessage,
-  getChatSources,
   getChatMessagePage,
+  getChatSources,
   getSessions,
   regenerateMessage,
   saveChatSources,
@@ -357,6 +357,13 @@ export function useChat() {
     [activeSessionId, navigate, sourceSheetIds]
   );
 
+  const applyResponseTitle = useCallback(({ session_id, session_title }: ChatMessage) => {
+    if (!session_title) return;
+    setSessions((previous) =>
+      previous.map((item) => (item.id === session_id ? { ...item, title: session_title } : item))
+    );
+  }, []);
+
   const deleteMessageBranchHandler = useCallback(
     async (messageId: string) => {
       if (!activeSessionId) return;
@@ -431,6 +438,7 @@ export function useChat() {
         if (response.followups) {
           setFollowups(response.followups);
         }
+        applyResponseTitle(response);
       } catch (err: unknown) {
         const e = err as { message?: string };
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
@@ -454,7 +462,7 @@ export function useChat() {
         setIsSending(false);
       }
     },
-    [activeSessionId, messages]
+    [activeSessionId, messages, applyResponseTitle]
   );
 
   const regenerateResponseHandler = useCallback(
@@ -498,6 +506,7 @@ export function useChat() {
         if (response.followups) {
           setFollowups(response.followups);
         }
+        applyResponseTitle(response);
       } catch (err: unknown) {
         const e = err as { message?: string };
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
@@ -514,7 +523,7 @@ export function useChat() {
         setIsSending(false);
       }
     },
-    [activeSessionId]
+    [activeSessionId, applyResponseTitle]
   );
 
   return {

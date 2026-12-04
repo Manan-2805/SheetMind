@@ -559,6 +559,12 @@ export function ChatPage({
           <ChatEmptyState
             onSuggestion={handleSuggestion}
             sheetIds={selectedSheets}
+            schemaVersion={(sourceFiles ?? [])
+              .flatMap((source) => source.sheets)
+              .filter((sheet) => selectedSheets.includes(sheet.id))
+              .map((sheet) => `${sheet.id}:${sheet.imported_at}:${sheet.col_count}`)
+              .sort()
+              .join("|")}
             isComposing={Boolean(inputValue)}
           />
         ) : (
@@ -571,7 +577,7 @@ export function ChatPage({
             >
               <div className="mx-auto max-w-3xl">
                 {isLoadingOlder && (
-                  <output className="absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg bg-bg-elevated px-3 py-1 text-ui-label">
+                  <output className="desktop-overlay absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg px-3 py-1 text-ui-label">
                     Loading older messages…
                   </output>
                 )}
@@ -729,14 +735,13 @@ export function ChatPage({
       {/* SQL Modal */}
       {sqlModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
           onClick={() => setSqlModal(null)}
         >
           <div
-            className="w-full max-w-2xl rounded-xl overflow-hidden"
+            className="desktop-overlay w-full max-w-2xl rounded-xl overflow-hidden"
             style={{
-              backgroundColor: "var(--color-bg-elevated)",
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}
@@ -819,14 +824,13 @@ export function ChatPage({
       {/* Save Query Modal */}
       {saveModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
           onClick={() => setSaveModal(null)}
         >
           <div
-            className="w-full max-w-md rounded-xl overflow-hidden"
+            className="desktop-overlay w-full max-w-md rounded-xl overflow-hidden"
             style={{
-              backgroundColor: "var(--color-bg-elevated)",
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}

@@ -1,5 +1,6 @@
 import type { FUniver } from "@univerjs/presets";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBlocker } from "react-router-dom";
 import { v4 as uuidv4 } from "uuid";
 
 import * as api from "@/api/excelEditorApi";
@@ -239,7 +240,7 @@ export function useExcelEditor() {
         }
       });
     },
-    [setActiveSheet, addToast]
+    [setActiveSheet]
   );
 
   const extractRowsFromSnapshot = useCallback((sheetSnapshot: Record<string, unknown>) => {
@@ -343,6 +344,38 @@ export function useExcelEditor() {
     await syncManual();
   }, [syncManual]);
 
+  const hasUnstoredEdits = useCallback(
+    () =>
+      Boolean(
+        inFlightSync.current ||
+          pendingSheets.current.size ||
+          Object.keys(formattingChanges.current).length ||
+          univerRef.current?.getActiveWorkbook()?.isCellEditing()
+      ),
+    []
+  );
+  const navigation = useBlocker(hasUnstoredEdits);
+  useEffect(() => {
+    if (navigation.state !== "blocked") return;
+    let current = true;
+    void finishManual()
+      .then(() => {
+        if (current) navigation.proceed();
+      })
+      .catch((error) => {
+        if (!current) return;
+        navigation.reset();
+        addToast({
+          type: "error",
+          title: "Draft could not be stored",
+          description: api.describeEditorError(error, "Retry before leaving this workbook."),
+        });
+      });
+    return () => {
+      current = false;
+    };
+  }, [navigation, finishManual, addToast]);
+
   const onCellChanged = useCallback(() => {
     if (isLoadingSheet.current || !sessionRef.current) return;
     const workbook = univerRef.current?.getActiveWorkbook();
@@ -379,18 +412,13 @@ export function useExcelEditor() {
 
   useEffect(() => {
     const beforeClosing = (event: BeforeUnloadEvent) => {
-      if (
-        !inFlightSync.current &&
-        !pendingSheets.current.size &&
-        !univerRef.current?.getActiveWorkbook()?.isCellEditing()
-      )
-        return;
+      if (!hasUnstoredEdits()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", beforeClosing);
     return () => window.removeEventListener("beforeunload", beforeClosing);
-  }, []);
+  }, [hasUnstoredEdits]);
 
   const applyFormatting = useCallback(
     (formatting: CellFormatting) => {

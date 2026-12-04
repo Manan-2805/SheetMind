@@ -219,13 +219,7 @@ export function SettingsPage() {
             >
               Chat Behavior
             </h3>
-            <div
-              className="rounded-2xl px-6"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                border: "1px solid var(--color-border-default)",
-              }}
-            >
+            <div className="desktop-glass rounded-2xl px-6">
               {/* Result Row Limit */}
               <div
                 className="flex items-center justify-between py-4"
@@ -357,13 +351,7 @@ export function SettingsPage() {
             >
               Data & Performance
             </h3>
-            <div
-              className="rounded-2xl px-6"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                border: "1px solid var(--color-border-default)",
-              }}
-            >
+            <div className="desktop-glass rounded-2xl px-6">
               <DestructiveButton
                 label="Clear Chat History"
                 description="Permanently delete all conversations, messages, and associated charts."

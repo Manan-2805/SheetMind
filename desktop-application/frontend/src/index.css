@@ -306,8 +306,24 @@
     var(--color-bg-base);
 }
 
+.desktop-blur {
+  backdrop-filter: blur(var(--desktop-glass-blur, 8px));
+}
+
+.desktop-overlay,
+.desktop-app-dialog {
+  background-color: color-mix(in srgb, var(--color-bg-elevated) 86%, transparent);
+  backdrop-filter: blur(18px);
+  color: var(--color-text-primary);
+}
+
+@layer components {
+  .desktop-glass {
+    position: relative;
+  }
+}
+
 .desktop-glass {
-  position: relative;
   background: transparent;
   backdrop-filter: blur(var(--desktop-glass-blur, 8px));
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 10%);
@@ -358,8 +374,6 @@
   overflow: auto;
   border: 1px solid var(--color-border-default);
   border-radius: 1rem;
-  background: var(--color-bg-elevated);
-  color: var(--color-text-primary);
   box-shadow: 0 20px 65px rgb(0 0 0 / 28%);
 }
 

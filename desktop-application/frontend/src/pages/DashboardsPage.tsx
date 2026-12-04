@@ -242,7 +242,7 @@ export const DashboardsPage: React.FC = () => {
         {/* Sidebar Toggle Handle */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="absolute -right-3 top-1/2 transform -translate-y-1/2 bg-card border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
+          className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
         >
           {sidebarOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
         </button>

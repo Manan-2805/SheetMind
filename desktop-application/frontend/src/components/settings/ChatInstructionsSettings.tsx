@@ -7,7 +7,10 @@ import type { ChatContextUsage } from "@/types/ChatMessage";
 export function ChatInstructionsSettings({ initial }: { initial: string }) {
   const [instructions, setInstructions] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [preview, setPreview] = useState<ChatContextUsage | null>(null);
+  const [lastPreview, setPreview] = useState<{ saved: string; data: ChatContextUsage } | null>(
+    null
+  );
+  const preview = lastPreview?.saved === saved ? lastPreview.data : null;
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -15,7 +18,7 @@ export function ChatInstructionsSettings({ initial }: { initial: string }) {
     const controller = new AbortController();
     void getChatContext({}, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setPreview(data);
+        if (!controller.signal.aborted) setPreview({ saved, data });
       })
       .catch(() => undefined);
     return () => controller.abort();

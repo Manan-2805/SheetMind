@@ -24,13 +24,7 @@ export function EditorToolbar({
   const separatorClass = "mx-1 h-4 w-[1px] bg-border-default";
 
   return (
-    <div
-      className="flex h-10 items-center gap-1 px-3"
-      style={{
-        backgroundColor: "var(--color-bg-elevated)",
-        borderBottom: "1px solid var(--color-border-default)",
-      }}
-    >
+    <div className="desktop-blur flex h-10 items-center gap-1 border-b border-border-default px-3">
       {/* Freeze Controls */}
       <div className="flex items-center gap-1.5 ml-1">
         <span className="text-[10px] text-tertiary uppercase">Freeze R</span>

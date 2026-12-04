@@ -610,7 +610,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
   );
 
   return (
-    <div className="w-full h-full bg-background relative overflow-hidden flex flex-col">
+    <div className="w-full h-full relative overflow-hidden flex flex-col">
       {step === 1 && (
         <div className="flex flex-col items-center justify-center p-8 space-y-8 h-full overflow-y-auto">
           <div className="w-full max-w-4xl flex items-center justify-between">
@@ -626,27 +626,30 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full max-w-4xl">
             {TEMPLATES.map((l) => (
-              <div
+              <button
+                type="button"
                 key={l.name}
                 onClick={() => handleSelectTemplate(l.widgets)}
-                className="bg-card border border-border p-6 rounded-xl cursor-pointer hover:border-primary hover:shadow-md transition-all flex flex-col justify-between group text-left"
+                className="desktop-glass group flex cursor-pointer flex-col justify-between rounded-xl p-6 text-left transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <div>
-                  <div className="p-3 bg-primary/5 group-hover:bg-primary/10 rounded-lg w-fit text-primary mb-4 transition-colors">
+                <span>
+                  <span className="mb-4 block w-fit rounded-lg bg-primary/5 p-3 text-primary transition-colors group-hover:bg-primary/10">
                     <LayoutGrid size={24} />
-                  </div>
-                  <h3 className="font-bold text-lg mb-2">{l.name}</h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{l.description}</p>
-                </div>
-                <div className="text-xs text-primary font-semibold mt-4 flex items-center group-hover:translate-x-1 transition-transform">
+                  </span>
+                  <span className="mb-2 block text-lg font-bold">{l.name}</span>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    {l.description}
+                  </span>
+                </span>
+                <span className="mt-4 flex items-center text-xs font-semibold text-primary transition-transform group-hover:translate-x-1">
                   <span>Use template</span>
                   <ChevronRight size={14} className="ml-1" />
-                </div>
-              </div>
+                </span>
+              </button>
             ))}
           </div>
 
-          <div className="w-full max-w-4xl p-6 bg-card border border-border rounded-xl shadow-sm text-center">
+          <div className="w-full max-w-4xl p-6 desktop-glass rounded-xl text-center">
             <h3 className="font-semibold text-lg mb-2">Or build customized canvas manually</h3>
             <p className="text-xs text-muted-foreground mb-4">
               Start with a clean sheet and drag widgets onto the designing grid.
@@ -670,7 +673,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                 placeholder="E.g., 3 KPI cards for Sales, conversions, AOV, and a radial target gauge"
                 value={aiDescription}
                 onChange={(e) => setAiDescription(e.target.value)}
-                className="flex-1 bg-card border border-input rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary transition-all"
+                className="flex-1 border border-input rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-1 focus:ring-primary transition-all"
               />
               <button
                 onClick={handleAIGenerateLayout}
@@ -689,7 +692,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
         <div className="flex-1 flex overflow-hidden relative">
           {/* Draggable Widget elements sidebar */}
           <div
-            className={`border-r border-border bg-card flex flex-col transition-all duration-300 shrink-0 relative ${
+            className={`border-r border-border desktop-blur flex flex-col transition-all duration-300 shrink-0 relative ${
               sidebarOpen ? "w-72" : "w-0 border-r-0"
             }`}
           >
@@ -718,7 +721,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     <div
                       key={w.type}
                       onClick={() => addWidget(w.type)}
-                      className="p-3 rounded-lg border border-border bg-card hover:bg-muted/50 cursor-pointer transition-all flex items-start space-x-3 group"
+                      className="p-3 rounded-lg border border-border desktop-blur hover:bg-muted/50 cursor-pointer transition-all flex items-start space-x-3 group"
                     >
                       <div className="p-2 bg-primary/5 text-primary rounded group-hover:bg-primary/10 transition-colors shrink-0">
                         {w.type === "GaugeWidget" ? (
@@ -742,7 +745,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
             )}
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="absolute -right-3 top-1/2 transform -translate-y-1/2 bg-card border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted"
+              className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted"
             >
               {sidebarOpen ? <ChevronLeft size={10} /> : <ChevronRight size={10} />}
             </button>
@@ -751,7 +754,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
           {/* Main Designing Canvas */}
           <div className="flex-1 flex flex-col overflow-hidden">
             {/* Canvas Header */}
-            <div className="flex items-center justify-between p-4 border-b border-border bg-background shrink-0 z-10">
+            <div className="desktop-blur flex items-center justify-between p-4 border-b border-border shrink-0 z-10">
               <div className="flex space-x-3 items-center">
                 <button onClick={() => setStep(1)} className="p-1.5 hover:bg-muted rounded-full">
                   <ChevronLeft size={16} />
@@ -811,7 +814,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                     <div
                       key={w.id}
                       onClick={() => setSelectedWidgetId(w.id)}
-                      className="bg-card border border-border border-dashed hover:border-solid rounded-lg shadow-sm flex flex-col group overflow-hidden relative cursor-pointer"
+                      className="desktop-blur border border-border border-dashed hover:border-solid rounded-lg shadow-sm flex flex-col group overflow-hidden relative cursor-pointer"
                     >
                       <div className="drag-handle bg-muted/60 p-2 text-[10px] font-semibold border-b border-border cursor-move flex justify-between items-center opacity-70 group-hover:opacity-100 transition-opacity">
                         <span>{w.label}</span>
@@ -859,7 +862,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
 
           {/* Properties Panel drawer */}
           {selectedWidgetId && selectedWidget && (
-            <div className="w-[380px] border-l border-border bg-card shadow-2xl flex flex-col shrink-0 relative animate-in slide-in-from-right duration-200">
+            <div className="w-[380px] border-l border-border desktop-overlay shadow-2xl flex flex-col shrink-0 relative animate-in slide-in-from-right duration-200">
               <div className="flex justify-between items-center p-4 border-b border-border bg-muted/20">
                 <div>
                   <h3 className="font-bold text-xs">Properties Panel</h3>
@@ -1645,7 +1648,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
             <ChevronLeft size={16} className="mr-1" /> Back to Canvas
           </button>
 
-          <div className="bg-card border border-border p-8 rounded-xl shadow-xl w-full max-w-md">
+          <div className="desktop-overlay border border-border p-8 rounded-xl shadow-xl w-full max-w-md">
             <h2 className="text-xl font-bold mb-4 tracking-tight text-center">
               Name your dashboard
             </h2>

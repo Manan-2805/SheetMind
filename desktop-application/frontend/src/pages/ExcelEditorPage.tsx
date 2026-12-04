@@ -100,8 +100,8 @@ function EditorWorkspace({
   return (
     <div className="flex h-full flex-col animate-in fade-in duration-300">
       {/* Editor Header */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border-default px-4">
-        <div className="flex items-center gap-4">
+      <header className="desktop-blur flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-default px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
             type="button"
             onClick={() => navigate("/excel-editor", { replace: true })}
@@ -121,7 +121,7 @@ function EditorWorkspace({
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {session.isDirty && (
             <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-warning/10 text-warning animate-pulse">
               <div className="h-1.5 w-1.5 rounded-full bg-warning" />
@@ -140,7 +140,7 @@ function EditorWorkspace({
             }}
           >
             <summary className="cursor-pointer">History</summary>
-            <div className="absolute right-0 top-6 z-30 flex gap-2 rounded-lg border border-border-default bg-bg-elevated p-2">
+            <div className="absolute right-0 top-6 z-30 flex gap-2 rounded-lg border border-border-default desktop-overlay p-2">
               <select
                 aria-label="Workbook revision"
                 className="desktop-field min-w-0"

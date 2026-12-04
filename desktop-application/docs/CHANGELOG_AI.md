@@ -1,5 +1,7 @@
 # AI changelog
 
+- Match desktop panels, drawers, and popups to the light and dark glass themes. Keep workbook navigation blocked during a failed draft write, and clean up draft files when their sources are deleted.
+- Batch catalog reads for chat, retain important older context when fitting the active model budget, and disclose any omitted history. Back off failed suggestion requests, validate the cache before saving it, and keep chat titles synchronized after renaming or retrying.
 - Keep manual and accepted AI edits in a recoverable workbook draft across sheets. Use draft revisions to reject stale previews, publish one version on Save to file, and restore backups as drafts. Recover interrupted workbook and database publishes at startup.
 - Page chat history by whole turns, search all stored titles and questions, and navigate loaded questions. Show effective prompt sections, allow custom instructions, and compact older context within the selected model's input budget.
 - Load the profile theme at startup, refresh source-specific chat starters in the background, and name conversations from their first successful answer. Manage Ollama and hosted models in one table with explicit activation and connection testing.

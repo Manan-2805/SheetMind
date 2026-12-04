@@ -167,14 +167,7 @@ export function ArtifactsPage() {
   return (
     <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
       <div className="mx-auto w-full max-w-6xl px-6 py-8">
-        <div
-          className="mb-6 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4"
-          style={{
-            background:
-              "radial-gradient(circle at top, rgba(255,255,255,0.08), transparent 60%), var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-          }}
-        >
+        <div className="desktop-glass mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
           <div>
             <h1 className="text-page-heading" style={{ color: "var(--color-text-primary)" }}>
               Artifacts
@@ -459,10 +452,7 @@ function ArtifactPreviewModal({
     >
       <DialogContent
         className="max-w-[95vw] w-[95vw] max-h-[95vh] h-[95vh] flex flex-col p-6"
-        style={{
-          backgroundColor: "var(--color-bg-elevated)",
-          border: "1px solid var(--color-border-default)",
-        }}
+        style={{ border: "1px solid var(--color-border-default)" }}
       >
         <DialogHeader className="flex-none">
           <DialogTitle style={{ color: "var(--color-text-primary)" }}>

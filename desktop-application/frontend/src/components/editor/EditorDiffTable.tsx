@@ -24,9 +24,9 @@ export function EditorDiffTable({
   const isStale = change.status === "stale";
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-bg-base">
+    <div className="flex h-full flex-col overflow-hidden desktop-blur">
       {/* Header Bar */}
-      <div className="flex h-12 items-center justify-between px-4 border-b border-border-default bg-bg-elevated">
+      <div className="flex h-12 items-center justify-between px-4 border-b border-border-default">
         <div className="flex items-center gap-3">
           {isAccepted && (
             <span className="rounded bg-success/20 px-1.5 py-0.5 text-[10px] font-bold text-success border border-success/30 uppercase">
@@ -88,7 +88,7 @@ export function EditorDiffTable({
       {/* Diff Table */}
       <div className="flex-1 overflow-auto bg-bg-base">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 bg-bg-elevated z-10 shadow-sm">
+          <thead className="desktop-overlay sticky top-0 z-10 shadow-sm">
             <tr className="border-b border-border-default">
               <th className="py-2 px-3 font-semibold text-tertiary w-16">Row #</th>
               <th className="py-2 px-3 font-semibold text-tertiary">Column</th>
@@ -150,7 +150,7 @@ export function EditorDiffTable({
       </div>
 
       {/* Footer */}
-      <div className="p-2 border-t border-border-default bg-bg-elevated/50">
+      <div className="p-2 border-t border-border-default">
         <span className="text-[10px] text-tertiary">
           {change.affectedRowCount} rows affected in {change.targetSheet}
           {isAccepted && ` • Applied at ${formatAbsoluteDateTime(change.appliedAt ?? "")}`}

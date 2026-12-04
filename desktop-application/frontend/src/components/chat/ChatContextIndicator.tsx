@@ -18,7 +18,6 @@ export function ChatContextIndicator({ sessionId, question, sheetIds, lastUsage,
     sheet_ids: [...sheetIds].sort(),
   });
   const [usage, setUsage] = useState<{ key: string; data: ChatContextUsage } | null>(null);
-  const lastUsageKey = lastUsage?.estimated_input_tokens;
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -33,7 +32,7 @@ export function ChatContextIndicator({ sessionId, question, sheetIds, lastUsage,
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [key, enabled, lastUsageKey]);
+  }, [key, enabled]);
 
   const current = usage?.key === key ? usage.data : lastUsage;
   if (!current) return null;
@@ -70,6 +69,9 @@ export function ChatContextIndicator({ sessionId, question, sheetIds, lastUsage,
           </p>
         ))}
         {current.compacted && <p>Original messages remain in chat history.</p>}
+        {current.history_omitted && (
+          <p>Some older details do not fit. Repeat any detail you still need the model to use.</p>
+        )}
       </div>
     </details>
   );

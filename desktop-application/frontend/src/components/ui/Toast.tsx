@@ -20,14 +20,10 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   return (
     <div
       className={cn(
-        "flex w-80 overflow-hidden rounded-lg shadow-lg",
+        "desktop-overlay flex w-80 overflow-hidden rounded-lg border border-border-default shadow-lg",
         "transition-all duration-300",
         toast.exiting ? "toast-slide-out" : "animate-in slide-in-from-right-4"
       )}
-      style={{
-        backgroundColor: "var(--color-bg-elevated)",
-        border: "1px solid var(--color-border-default)",
-      }}
       role="alert"
     >
       <div

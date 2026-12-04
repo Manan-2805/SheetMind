@@ -461,13 +461,7 @@ export function DataSourcesPage() {
         {isLoading ? (
           <SkeletonTable />
         ) : filteredSources.length === 0 ? (
-          <div
-            className="rounded-xl py-16 text-center"
-            style={{
-              backgroundColor: "var(--color-bg-elevated)",
-              border: "1px solid var(--color-border-default)",
-            }}
-          >
+          <div className="desktop-glass rounded-xl py-16 text-center">
             <p className="text-body" style={{ color: "var(--color-text-tertiary)" }}>
               {searchQuery
                 ? "No matching data sources found."
@@ -475,19 +469,10 @@ export function DataSourcesPage() {
             </p>
           </div>
         ) : (
-          <div
-            className="flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl"
-            style={{
-              border: "1px solid var(--color-border-default)",
-              backgroundColor: "var(--color-bg-elevated)",
-            }}
-          >
+          <div className="desktop-glass flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl">
             <table className="w-full border-collapse sticky-header">
               <thead>
-                <tr
-                  className="sticky top-0 z-10"
-                  style={{ backgroundColor: "var(--color-bg-hover)" }}
-                >
+                <tr className="desktop-overlay sticky top-0 z-10">
                   <th
                     className="px-4 py-3 text-left w-12"
                     style={{ borderBottom: "1px solid var(--color-border-default)" }}
@@ -778,10 +763,7 @@ export function DataSourcesPage() {
       >
         <DialogContent
           className="sm:max-w-[500px]"
-          style={{
-            backgroundColor: "var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-          }}
+          style={{ border: "1px solid var(--color-border-default)" }}
         >
           <DialogHeader>
             <DialogTitle style={{ color: "var(--color-text-primary)" }}>
@@ -963,11 +945,7 @@ export function DataSourcesPage() {
       <Dialog open={previewId !== null} onOpenChange={(o) => !o && setPreviewId(null)}>
         <DialogContent
           className="max-w-[95vw] w-[95vw] max-h-[95vh] h-[95vh] flex flex-col p-6"
-          style={{
-            backgroundColor: "var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-            color: "var(--color-text-primary)",
-          }}
+          style={{ border: "1px solid var(--color-border-default)" }}
         >
           <DialogHeader className="flex-none flex flex-row items-center justify-between gap-4">
             <div>

@@ -7,6 +7,7 @@ import logo from "@/assets/logo.png";
 interface ChatEmptyStateProps {
   onSuggestion: (text: string) => void;
   sheetIds: string[];
+  schemaVersion: string;
   isComposing: boolean;
 }
 
@@ -20,27 +21,40 @@ function choose(pool: ChatSuggestion[]) {
   return selection;
 }
 
-export function ChatEmptyState({ onSuggestion, sheetIds, isComposing }: ChatEmptyStateProps) {
+export function ChatEmptyState({
+  onSuggestion,
+  sheetIds,
+  schemaVersion,
+  isComposing,
+}: ChatEmptyStateProps) {
   const sourceKey = JSON.stringify([...sheetIds].sort());
+  const requestKey = JSON.stringify([sourceKey, schemaVersion]);
   const interacting = useRef(false);
   const composing = useRef(isComposing);
-  const [pool, setPool] = useState<{ key: string; suggestions: ChatSuggestion[] } | null>(null);
+  const [pool, setPool] = useState<{
+    key: string;
+    revision: string;
+    suggestions: ChatSuggestion[];
+  } | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     composing.current = isComposing;
   }, [isComposing]);
   useEffect(() => {
+    const [sourceKey] = JSON.parse(requestKey) as [string, string];
     const ids: string[] = JSON.parse(sourceKey);
     if (!ids.length) return;
     const controller = new AbortController();
     let pending = false;
     const apply = (suggestions: ChatSuggestion[]) => {
       if (!controller.signal.aborted) {
+        const revision = JSON.stringify(suggestions);
         setPool((current) =>
-          current?.key === sourceKey && (interacting.current || composing.current)
+          current?.key === sourceKey &&
+          (current.revision === revision || interacting.current || composing.current)
             ? current
-            : { key: sourceKey, suggestions: choose(suggestions) }
+            : { key: sourceKey, revision, suggestions: choose(suggestions) }
         );
       }
     };
@@ -54,7 +68,7 @@ export function ChatEmptyState({ onSuggestion, sheetIds, isComposing }: ChatEmpt
         if (result.needs_refresh)
           apply((await getChatSuggestions(ids, true, controller.signal)).suggestions);
       } catch {
-        apply([]);
+        // Keep the current suggestions available during a temporary connection failure.
       } finally {
         pending = false;
         if (!controller.signal.aborted) setLoading(false);
@@ -66,7 +80,7 @@ export function ChatEmptyState({ onSuggestion, sheetIds, isComposing }: ChatEmpt
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [sourceKey]);
+  }, [requestKey]);
 
   const visible = pool?.key === sourceKey ? pool.suggestions : [];
   return (

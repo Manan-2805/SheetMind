@@ -21,6 +21,7 @@ interface HistoryDrawerProps {
   onClose: () => void;
   activeSessionId: string | null;
   onSelectSession: (id: string, focus?: string) => void;
+  onSessionChanged: () => void;
 }
 
 function historyGroup(session: ChatSession): string {
@@ -37,6 +38,7 @@ export function HistoryDrawer({
   onClose,
   activeSessionId,
   onSelectSession,
+  onSessionChanged,
 }: HistoryDrawerProps) {
   const navigate = useNavigate();
   const { confirmAction, promptText } = useAppDialog();
@@ -76,6 +78,7 @@ export function HistoryDrawer({
       setSessions(
         (current) => current?.map((item) => (item.id === updated.id ? updated : item)) ?? null
       );
+      onSessionChanged();
     } catch (error) {
       addToast({
         type: "error",
@@ -95,6 +98,7 @@ export function HistoryDrawer({
     try {
       await deleteSession(session.id);
       setSessions((current) => current?.filter((item) => item.id !== session.id) ?? null);
+      onSessionChanged();
       if (session.id === activeSessionId) navigate("/", { replace: true });
     } catch (error) {
       addToast({

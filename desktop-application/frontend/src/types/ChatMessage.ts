@@ -7,6 +7,7 @@ export interface ChatContextUsage {
   context_window: number | null;
   response_reserve: number;
   compacted: boolean;
+  history_omitted: boolean;
   over_budget: boolean;
   provider_prompt_tokens: number | null;
 }
