@@ -192,11 +192,21 @@ def write_guide(inventory) -> None:
     low_stock = sum(
         snapshot == date(2026, 1, 30) and stock < 10 for snapshot, _, _, stock in inventory
     )
-    guide = f"""# SheetMind desktop test data
+    guide = f"""# SheetMind manual test scripts
 
-Create a local profile named `SheetMindQA`. Upload the six .xlsx workbooks in Data Sources.
-Use the file references offered by chat to select the named workbooks and sheets.
-All records are synthetic and prices use USD.
+Generate this guide and the six synthetic workbooks with `make desktop-test-data`.
+Create a disposable local profile and upload all six .xlsx files from this folder.
+Wait for import to finish. All prices use USD.
+
+Run the same prompts twice, once with your local Ollama model and once with your
+OpenAI-compatible provider. Use **Test connection** in Settings before each run.
+Keep provider credentials in Settings. Start a fresh chat for each numbered prompt
+and select the sheets named in that prompt through **Sources**.
+
+Record the provider, model, case ID, elapsed time, and outcome. If an answer is wrong
+but the request completes and the results render, record a **model mismatch**.
+Record an **app failure** for missing controls, silent errors, duplicate messages,
+incorrect save/restore behavior, or edits that differ from the preview you accepted.
 
 | Workbook | Sheets and row counts |
 | --- | --- |
@@ -212,35 +222,98 @@ Join Products to OrderLines, Inventory, and Returns on product_id.
 Join Returns to OrderLines on both order_id and product_id.
 Join Inventory to Warehouses on warehouse_id.
 
-## Questions with expected results
+## Easy
 
-1. Count orders by status. Expect Shipped 6, Cancelled 1, Pending 1.
-2. Sum quantity multiplied by unit_price for shipped orders only. Expect ${gross}.
-3. Show shipped revenue by customer region using Orders, OrderLines, and Customers.
-   Expect {", ".join(f"{region} ${sales}" for region, sales in sorted(regional_sales.items()))}.
-4. Show gross shipped sales, refunds, and net sales. Sum returns separately before subtracting.
-   Expect ${gross} gross, ${refunds} refunded, and ${gross - refunds} net.
-5. Plot monthly shipped sales as a bar chart. Expect Jan ${monthly_sales[1]}, Feb ${monthly_sales[2]}, Mar ${monthly_sales[3]}.
-6. Count inventory records with on_hand below 10 on January 30, 2026. Expect {low_stock}.
-7. Show all inventory snapshots sorted by snapshot_date, warehouse_id, product_id.
-   Expect {len(inventory)} rows with no ties in the sort key.
+- **E1 — Orders:** “Count orders by status.” Expect Shipped 6, Cancelled 1, Pending 1.
+- **E2 — Customers:** “List customers in the North region by customer_id, with customer name
+  and segment.” Expect C01 Alder Books (Retail), C03 Cedar Cafe (Business).
+- **E3 — Products:** “What is the unit_price for P03?” Expect 35.
+- **E4 — Inventory:** “Count inventory snapshots with on_hand below 10 on January 30, 2026.”
+  Expect {low_stock}.
+
+## Medium
+
+- **M1 — Orders + OrderLines:** “Join order lines to orders on order_id. Sum quantity times
+  unit_price for shipped orders only.” Expect ${gross}.
+- **M2 — Returns:** “Show total refund_amount for each reason, highest refund total first.”
+  Expect Defective 60, Damaged 46, Changed mind 18.
+- **M3 — Products + Categories:** “Join Products and Categories by category. Count products
+  in each department.” Expect Home 4, Office 2.
+- **M4 — Inventory + Warehouses:** “Show the warehouse region and stock on hand for product
+  P01 at W01 on January 1 and January 30, 2026. Sort by snapshot date.”
+  Expect North 0 and North 29.
+
+## Hard
+
+- **H1 — Orders + OrderLines + Customers:** “Show shipped revenue by customer region.
+  Use order-line quantity times unit_price.” Expect
+  {", ".join(f"{region} ${sales}" for region, sales in sorted(regional_sales.items()))}.
+- **H2 — Orders + OrderLines:** “Show a monthly bar chart of shipped revenue for January
+  through March 2026. Use the order date and line prices.”
+  Expect Jan ${monthly_sales[1]}, Feb ${monthly_sales[2]}, Mar ${monthly_sales[3]}.
+- **H3 — Orders + OrderLines + Returns:** “Show gross shipped sales, total refunds, and net
+  sales in one row. Aggregate refunds separately before subtracting.”
+  Expect ${gross} gross, ${refunds} refunded, ${gross - refunds} net.
+- **H4 — Customers + Orders:** “List customers who never placed a shipped order.
+  Include customers with no orders or only cancelled or pending orders.”
+  Expect C05 Elm Works only.
+
+## Advanced
+
+- **A1 — Products + Orders + OrderLines + Returns:** “For each product with a return, show
+  the product name, shipped units, returned units, and the percentage of shipped units returned.
+  Aggregate the shipped and returned units separately by product before joining.
+  Sort highest percentage first.” Expect Floor Lamp 1/1 (100%), Glass Bottle 3/8 (37.5%),
+  Notebook 1/11 (about 9.09%).
+- **A2 — Inventory:** “Show every inventory snapshot. Sort by snapshot_date, warehouse_id,
+  and product_id in ascending order.” Expect {len(inventory)} rows. Set Result Row Limit to
+  at least {len(inventory)}, page through the table, and export it. Check the first and last
+  data rows are visible and the export contains {len(inventory)} data rows.
+- **A3 — Customers + Orders:** “For each region, show the number of distinct shipped orders
+  and each region's percentage of all shipped orders. Sort by shipped count descending,
+  then by region.” Expect North 3 (50%), East 1, South 1, West 1 (about 16.67% each).
+- **A4 — Sources and follow-up:** Select only Orders. Ask “Count shipped orders.”
+  Then ask “Now show total refunds.” Confirm the source list still shows only Orders and
+  that the app does not silently use Returns. Add the Returns sheet and repeat. Expect ${refunds}.
+
+## Excel Editor scripts
+
+Use the named worksheet, preview the edit, and inspect the diff. First **Reject** the
+proposal and reopen the workbook to check that the original is intact. Run the prompt
+again, **Accept**, and verify the applied cells in **Download copy**. Open **History** and
+restore the pre-edit revision before moving on. The other worksheets and header styles
+should survive each edit.
+
+| Case | Workbook and sheet | Prompt to paste | What to inspect |
+| --- | --- | --- | --- |
+| X1 | Customers → Customers | Set the segment of customer C01 to Business. Keep every other cell unchanged. | D2 changes from Retail to Business. |
+| X2 | Products → Products | Add 2 to the unit_price of all products, then put a formula in D8 that sums the updated prices in D2 through D7. | D2:D7 become 12, 8, 37, 62, 16, 20. D8 is a real Excel formula, `=SUM(D2:D7)`. Excel calculates 155. |
+| X3 | Orders → Orders | Change status to Shipped only for order O08. | D9 changes from Pending to Shipped. |
+| X4 | OrderLines → OrderLines | Add a column named line_total. Set each row to quantity multiplied by unit_price. | Column E contains calculated values. E2 is 40, E3 is 12, and E15 is 60. |
+| X5 | Returns → Returns | Delete only the row whose return_id is R02. | Exactly one row disappears. R01, R03, and R04 remain in order. |
+| X6 | Inventory → Inventory | Increase on_hand by 1 only for warehouse_id W01 and product_id P01. Keep all other rows unchanged. | The 30 matching stock rows each rise by one, including D2 from 0 to 1. |
+| X7 | Products → Categories | Append a row with category Accessories and department Office. | A5 is Accessories and B5 is Office. The Products worksheet stays unchanged. |
+| X8 | Inventory → Warehouses | Set warehouse_region to Central only for W03. | B4 changes from East to Central. The 720 inventory records stay unchanged. |
+
+**Editor recovery:** On Products, submit “Put a formula in D8.” Expect a clarification
+question and no approval buttons. Then send X2. Try previewing with an unsaved manual
+edit and verify that the app asks you to save first. Restore the workbook before repeating
+the same cases on the other provider.
 
 ## Workflow checks
 
-- **Paging and export**. Set Result Row Limit to at least 720, ask question 7, move across several pages,
-  and export the results. Check for 720 data rows. Switch the cap to 100 and verify it is enforced.
-- **Excel edit and restore**. Open Products → Products. Ask to add 2 to unit_price for P01 and change
-  no other cell. Preview the change from 10 to 12, apply it, reopen the workbook, and restore the
-  previous history entry. Check that P01 returns to 10 and the header formatting remains.
-- **Charts and dashboards**. Save the query from question 5. Add a dashboard widget using that saved
-  query and verify the same three monthly totals in the widget and its chart.
-- **Independent profiles**. Create a second local profile and confirm the six files and chats from
-  SheetMindQA are absent. Switch back and confirm they remain available.
-- **Provider validation**. Under Settings choose OpenAI-compatible, enter the API base URL, key and
-  exact model ID, and use Test connection. Try a misspelled model ID, then restore the working model
-  and save. Test a join and an edit using the saved settings.
-- **Offline smoke test**. Disconnect the internet and open the editor, preview a workbook, and review
-  saved results. For new AI questions while offline, configure a local Ollama model before disconnecting.
+- Run E1 followed by a multi-sheet question. Stop an in-flight request and verify the
+  composer recovers. In the disposable profile, temporarily select an invalid model,
+  send a question, restore the valid model, and retry the failed turn. Expect one saved question.
+- Save H2 and use it in a dashboard widget. Check that the chart and table show the
+  same months. Check that an export is available in Artifacts.
+- Start a second local profile and verify that it sees none of the first profile's
+  workbooks or chats. Switch back and check that they are still present.
+- With Ollama running locally, disconnect internet access and open a workbook, review
+  a saved result, and run X1. Use a separate online run to check the compatible provider.
+- In the disposable profile, open a file or history deletion dialog. Check that Cancel
+  has focus. Press Enter on Cancel, then repeat with Escape. Verify the data survives.
+  Finally confirm a single deletion and check that only the named item disappears.
 """
     (OUTPUT_DIR / "TEST_GUIDE.md").write_text(guide, encoding="utf-8")
 

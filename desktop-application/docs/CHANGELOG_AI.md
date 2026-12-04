@@ -1,5 +1,10 @@
 # AI changelog
 
+- Use one keyboard-safe dialog for destructive actions and conversation renaming, with Cancel focused first. Increase the blur of clear desktop glass surfaces.
+- Generate a manual guide for local and hosted models with graded chat prompts, verified workbook examples, and edit scripts for all eight demo sheets.
+- Request structured edit plans from Ollama, support single-cell formulas, and show clarification requests without approval buttons. Keep spreadsheet previews tied to the saved workbook and refresh it after applying an edit.
+- Add Retry to failed and unanswered chat turns. Reuse the saved question and file references so retrying a failed request does not create a second question.
+
 - Validate the actual imported table names for SQL with aliases or joins using shared columns.
 - Use completed workbook schema for untagged chat, preserve selected file references, and separate SQL generation and retry time from database execution. Stop chat at the provider or SQL worker, cap request time, and summarize small results without another model call.
 - Match the landing page's clear glass surfaces and overlay the content with a readable, rounded chat history drawer beside navigation, including empty and search states.
