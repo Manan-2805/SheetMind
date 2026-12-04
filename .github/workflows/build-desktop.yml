@@ -9,6 +9,11 @@ on:
         description: Desktop version to build
         required: true
         default: '1.0.0'
+      platform:
+        description: Installers to build
+        type: choice
+        default: all
+        options: [all, linux, windows, macos]
 
 permissions:
   contents: read
@@ -18,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.validate.outputs.version }}
+      matrix: ${{ steps.validate.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         if: github.ref_type == 'tag'
@@ -27,6 +33,14 @@ jobs:
         id: validate
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_PLATFORM: ${{ inputs.platform || 'all' }}
+          TARGETS: >-
+            [
+              {"os":"ubuntu-22.04","platform":"linux","arch":"x64","extension":"AppImage"},
+              {"os":"windows-2025","platform":"windows","arch":"x64","extension":"exe"},
+              {"os":"macos-15","platform":"macos","arch":"arm64","extension":"dmg"},
+              {"os":"macos-15-intel","platform":"macos","arch":"x64","extension":"dmg"}
+            ]
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             version=${GITHUB_REF_NAME#v}
@@ -39,6 +53,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" '
+            {include: map(select($platform == "all" or .platform == $platform))}
+            | select(.include | length > 0)
+          ' <<< "$TARGETS")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   checks:
     uses: ./.github/workflows/desktop-checks.yml
@@ -50,24 +69,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            platform: linux
-            arch: x64
-            extension: AppImage
-          - os: windows-2025
-            platform: windows
-            arch: x64
-            extension: exe
-          - os: macos-15
-            platform: macos
-            arch: arm64
-            extension: dmg
-          - os: macos-15-intel
-            platform: macos
-            arch: x64
-            extension: dmg
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PLATFORM: ${{ matrix.platform }}

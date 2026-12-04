@@ -153,6 +153,10 @@ $nuitkaArgs += "--include-package-data=uvicorn"
 $nuitkaArgs += "--enable-plugin=no-qt"
 $nuitkaArgs += "--windows-console-mode=disable"
 
+if ($env:GITHUB_ACTIONS -eq "true") {
+    $nuitkaArgs += "--assume-yes-for-downloads"
+}
+
 if ($Clean) {
     Write-Host "Clean build: Nuitka will remove intermediate output directory upon completion." -ForegroundColor DarkGray
     $nuitkaArgs += "--remove-output"

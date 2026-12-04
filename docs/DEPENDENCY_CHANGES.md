@@ -34,3 +34,4 @@ The lockfile also removed these now-unreachable dependencies.
 - Updated the desktop frontend to address npm advisories. `axios` 1.16.0 to 1.22.0, `react-router-dom` 7.15.0 to 7.18.7, `shadcn` 4.6.0 to 4.24.1, `@univerjs/presets` 0.23.0 to 1.6.2, `@univerjs/preset-sheets-core` 0.23.0 to 1.6.2.
 - Updated the web frontend to address npm advisories. `axios` 1.16.1 to 1.22.0, `react-router-dom` 7.15.1 to 7.18.7.
 - Refreshed the approved shadcn transitive dependencies for remaining advisories. `@babel/core` 7.29.0 to 7.29.17, `cross-spawn` 7.0.6 to 7.1.2, and `zod` 4.4.3 to 4.6.7.
+- Enabled Nuitka's approved Dependency Walker 2.2 download on Windows Actions runners. The scanner discovers DLLs during packaging and stays on the build host.
