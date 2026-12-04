@@ -2,7 +2,13 @@ import { ChevronDown, ChevronRight, Edit2, Search, Star, Trash2, X } from "lucid
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { deleteSession, getSessions, updateSession } from "@/api/chatApi";
+import {
+  type ChatSearchResults,
+  deleteSession,
+  getSessions,
+  searchChatHistory,
+  updateSession,
+} from "@/api/chatApi";
 import { SkeletonText } from "@/components/skeletons/SkeletonText";
 import { Drawer } from "@/components/ui/Drawer";
 import { useAppDialog } from "@/hooks/useAppDialog";
@@ -14,7 +20,7 @@ interface HistoryDrawerProps {
   open: boolean;
   onClose: () => void;
   activeSessionId: string | null;
-  onSelectSession: (id: string) => void;
+  onSelectSession: (id: string, focus?: string) => void;
 }
 
 function historyGroup(session: ChatSession): string {
@@ -110,9 +116,37 @@ export function HistoryDrawer({
     if (title && title !== session.title) await changeSession(session, { title });
   };
 
-  const visible = sessions?.filter((session) =>
-    session.title.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const visible = sessions;
+  const query = search.trim();
+  const [matches, setMatches] = useState<{
+    query: string;
+    data?: ChatSearchResults;
+    error?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open || !query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchChatHistory(query, controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) setMatches({ query, data });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setMatches({ query, error: true });
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
+
+  const current = matches?.query === query ? matches : null;
+  const openMatch = (sessionId: string, messageId?: string) => {
+    onSelectSession(sessionId, messageId);
+    onClose();
+  };
 
   return (
     <Drawer open={open} onClose={onClose} title="Chat history">
@@ -137,14 +171,63 @@ export function HistoryDrawer({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search sessions"
+            placeholder="Search titles and questions"
+            maxLength={120}
             aria-label="Search chat history"
             className="desktop-field w-full pl-8"
           />
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-3 scrollbar-thin">
-        {!visible ? (
+        {query ? (
+          !current ? (
+            <output className="desktop-list-meta">Searching…</output>
+          ) : current.error ? (
+            <p role="alert" className="desktop-list-meta">
+              Chat history search is unavailable.
+            </p>
+          ) : (
+            <div className="grid gap-4">
+              <section aria-label="Conversations">
+                <h3 className="desktop-list-meta mb-1">Conversations</h3>
+                {current.data?.conversations.length ? (
+                  current.data.conversations.map((session) => (
+                    <button
+                      type="button"
+                      className="desktop-list-row mb-1 w-full text-left"
+                      key={session.id}
+                      onClick={() => openMatch(session.id)}
+                    >
+                      {session.title}
+                    </button>
+                  ))
+                ) : (
+                  <p className="desktop-list-meta">No matching titles.</p>
+                )}
+              </section>
+              <section aria-label="Questions">
+                <h3 className="desktop-list-meta mb-1">Questions</h3>
+                {current.data?.questions.length ? (
+                  current.data.questions.map((question) => (
+                    <button
+                      type="button"
+                      className="desktop-list-row mb-1 w-full text-left"
+                      key={question.message_id}
+                      onClick={() => openMatch(question.session_id, question.message_id)}
+                    >
+                      <span className="min-w-0 break-words">
+                        {question.excerpt}{" "}
+                        <span className="text-text-secondary">({question.title})</span>
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="desktop-list-meta">No matching questions.</p>
+                )}
+              </section>
+            </div>
+          )
+        ) : !visible ? (
           <SkeletonText height="40px" className="rounded-lg" />
         ) : visible.length === 0 ? (
           <p className="desktop-list-meta">

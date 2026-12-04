@@ -113,6 +113,8 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS title_state VARCHAR DEFAULT 'fixed'"
     )
 
+    conn.execute("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS context_summary_json VARCHAR")
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS saved_queries (
             id VARCHAR PRIMARY KEY,

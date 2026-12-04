@@ -66,6 +66,7 @@ class ChatMessageResponse(BaseModel):
     confidence_score: int | None = None
     is_typing: bool | None = None
     is_error: bool = False
+    context_usage: "ChatContextUsage | None" = None
     chart_url: str | None = None
 
 
@@ -123,3 +124,60 @@ class ChatSuggestionsResponse(BaseModel):
 
     suggestions: list[ChatSuggestion]
     needs_refresh: bool = False
+
+
+class ChatMessagePage(BaseModel):
+    """An ordered page of whole conversation turns."""
+
+    messages: list[ChatMessageResponse]
+    previous_cursor: str | None = None
+    has_newer: bool = False
+
+
+class ChatQuestionMatch(BaseModel):
+    """A stored user message and the conversation it belongs to."""
+
+    message_id: str
+    session_id: str
+    title: str
+    excerpt: str
+
+
+class ChatSearchResponse(BaseModel):
+    """Title and user-question matches in the current profile."""
+
+    conversations: list[ChatSessionResponse]
+    questions: list[ChatQuestionMatch]
+
+
+class PromptSection(BaseModel):
+    """A read-only view of a prompt component and its estimated cost."""
+
+    name: str
+    text: str
+    tokens: int
+
+
+class ChatContextUsage(BaseModel):
+    """The next chat request's estimated effective context and budget."""
+
+    sections: list[PromptSection]
+    estimated_input_tokens: int
+    input_budget: int
+    context_window: int | None = None
+    response_reserve: int
+    compacted: bool = False
+    over_budget: bool = False
+    provider_prompt_tokens: int | None = None
+
+
+class ChatContextRequest(BaseModel):
+    """Preview a pending chat request without running a model."""
+
+    session_id: str | None = None
+    question: str = Field(default="", max_length=50000)
+    sheet_ids: list[str] | None = Field(default=None, max_length=500)
+    referenced_files: list[str] = Field(default_factory=list, max_length=50)
+
+
+ChatMessageResponse.model_rebuild()

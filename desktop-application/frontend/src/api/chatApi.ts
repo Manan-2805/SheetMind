@@ -1,7 +1,7 @@
 import axios, { type AxiosResponse } from "axios";
 
 import type { ArtifactExport } from "@/types/Artifact";
-import type { ChatMessage, ChatSession, ResultTable } from "@/types/ChatMessage";
+import type { ChatContextUsage, ChatMessage, ChatSession, ResultTable } from "@/types/ChatMessage";
 
 import { apiClient as client } from "./apiClient";
 
@@ -13,6 +13,57 @@ interface ApiError {
 export interface ChatSuggestion {
   text: string;
   sheet_ids: string[];
+}
+
+export async function getChatContext(
+  data: { session_id?: string; question?: string; sheet_ids?: string[] },
+  signal: AbortSignal
+): Promise<ChatContextUsage> {
+  try {
+    return (await client.post<ChatContextUsage>("/chat/context", data, { signal })).data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export interface ChatMessagePage {
+  messages: ChatMessage[];
+  previous_cursor: string | null;
+  has_newer: boolean;
+}
+
+export interface ChatSearchResults {
+  conversations: ChatSession[];
+  questions: { message_id: string; session_id: string; title: string; excerpt: string }[];
+}
+
+export async function getChatMessagePage(
+  sessionId: string,
+  options: { before?: string; focus?: string; signal?: AbortSignal } = {}
+): Promise<ChatMessagePage> {
+  try {
+    const { signal, ...params } = options;
+    return (
+      await client.get<ChatMessagePage>(`/chat/sessions/${sessionId}/message-page`, {
+        signal,
+        params,
+      })
+    ).data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function searchChatHistory(
+  query: string,
+  signal: AbortSignal
+): Promise<ChatSearchResults> {
+  try {
+    return (await client.get<ChatSearchResults>("/chat/search", { signal, params: { q: query } }))
+      .data;
+  } catch (error) {
+    handleError(error);
+  }
 }
 
 export async function getChatSuggestions(

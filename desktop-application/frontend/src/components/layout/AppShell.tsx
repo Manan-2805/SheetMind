@@ -37,7 +37,8 @@ type ActiveDrawer = "history" | null;
 
 export function AppShell() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const routeFocus = new URLSearchParams(search).get("message");
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
 
   useEffect(() => {
@@ -53,6 +54,11 @@ export function AppShell() {
     sessions,
     messages,
     isLoadingMessages,
+    hasOlderMessages,
+    hasNewerMessages,
+    isLoadingOlder,
+    focusedMessageId,
+    loadOlderMessages,
     isSending,
     stopGeneration,
     sourceSheetIds,
@@ -86,13 +92,21 @@ export function AppShell() {
 
     if (match && match[1] !== "" && !isNamedPath) {
       const sessionId = match[1];
-      if (sessionId !== activeSessionId && !isSending) {
-        selectSession(sessionId);
+      if ((sessionId !== activeSessionId || routeFocus !== focusedMessageId) && !isSending) {
+        void selectSession(sessionId, routeFocus ?? undefined);
       }
     } else if (pathname === "/" && activeSessionId && !isSending) {
       startNewChat();
     }
-  }, [pathname, activeSessionId, isSending, selectSession, startNewChat]);
+  }, [
+    pathname,
+    activeSessionId,
+    focusedMessageId,
+    isSending,
+    routeFocus,
+    selectSession,
+    startNewChat,
+  ]);
 
   const getActiveView = (): ActiveView => {
     if (pathname.startsWith("/data-sources")) return "data-sources";
@@ -129,8 +143,8 @@ export function AppShell() {
   }, [startNewChat, navigate]);
 
   const handleSelectSession = useCallback(
-    async (sessionId: string) => {
-      navigate(`/${sessionId}`);
+    (sessionId: string, focus?: string) => {
+      navigate(`/${sessionId}${focus ? `?message=${encodeURIComponent(focus)}` : ""}`);
     },
     [navigate]
   );
@@ -208,6 +222,14 @@ export function AppShell() {
                     loadSessions={loadSessions}
                     activeSessionId={activeSessionId}
                     sessionTitle={sessions.find((session) => session.id === activeSessionId)?.title}
+                    hasOlderMessages={hasOlderMessages}
+                    hasNewerMessages={hasNewerMessages}
+                    isLoadingOlder={isLoadingOlder}
+                    focusMessageId={focusedMessageId}
+                    onLoadOlder={loadOlderMessages}
+                    onJumpToLatest={() => {
+                      if (activeSessionId) navigate(`/${activeSessionId}`, { replace: true });
+                    }}
                     startNewChat={startNewChat}
                     onUpdateMessage={handleUpdateMessage}
                     onDeleteMessage={deleteMessageBranch}

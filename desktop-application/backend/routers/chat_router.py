@@ -4,14 +4,18 @@ import asyncio
 from collections.abc import Coroutine
 from typing import Any, TypeVar
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from models import chat_models, chat_source_models
+from models import chat_history_models, chat_models, chat_source_models
 from schemas.artifact_schemas import ArtifactExportResponse
 from schemas.chat_schemas import (
+    ChatContextRequest,
+    ChatContextUsage,
+    ChatMessagePage,
     ChatMessageResponse,
+    ChatSearchResponse,
     ChatSessionCreate,
     ChatSessionResponse,
     ChatSessionUpdate,
@@ -146,6 +150,34 @@ def set_chat_sources(session_id: str, body: ChatSourcesUpdate) -> SavedChatSourc
 def get_session_messages(session_id: str) -> list[ChatMessageResponse]:
     """Execute the get_session_messages operation."""
     return chat_models.get_messages(session_id)
+
+
+@router.get("/sessions/{session_id}/message-page", response_model=ChatMessagePage)
+def get_message_page(
+    session_id: str,
+    limit: int = Query(default=25, ge=1, le=50),
+    before: str | None = Query(default=None, max_length=100),
+    focus: str | None = Query(default=None, max_length=100),
+) -> ChatMessagePage:
+    """Load a bounded window of conversation turns."""
+    if before and focus:
+        raise HTTPException(400, "Use a page cursor or a focus message.")
+    try:
+        return chat_history_models.get_message_page(session_id, limit, before, focus)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/search", response_model=ChatSearchResponse)
+def search_history(q: str = Query(max_length=120)) -> ChatSearchResponse:
+    """Search titles and user questions across the current local profile."""
+    return chat_history_models.search_history(q)
+
+
+@router.post("/context", response_model=ChatContextUsage)
+def preview_context(body: ChatContextRequest) -> ChatContextUsage:
+    """Return the actual prompt sections and estimated next-request context budget."""
+    return chat_models.preview_chat_context(body)
 
 
 @router.post(

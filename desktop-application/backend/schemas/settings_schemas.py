@@ -136,6 +136,7 @@ class SettingsResponse(BaseModel):
     provider_profiles: list[ProviderProfile] = Field(default_factory=list)
     active_provider_id: str | None = None
     allow_hosted_suggestions: bool = False
+    chat_instructions: str = Field(default="", max_length=6000)
 
 
 class PublicSettingsResponse(SettingsResponse):
@@ -187,6 +188,7 @@ class UpdateSettingsRequest(BaseModel):
     auto_sql_retry_max: int | None = Field(default=None, ge=0)
     auto_chart_display: bool | None = None
     allow_hosted_suggestions: bool | None = None
+    chat_instructions: str | None = Field(default=None, max_length=6000)
 
 
 class TestLLMRequest(BaseModel):

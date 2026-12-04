@@ -2,6 +2,7 @@ import { RefreshCw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { clearChatHistory, deleteAllFiles, getSettings, updateSettings } from "@/api/settingsApi";
+import { ChatInstructionsSettings } from "@/components/settings/ChatInstructionsSettings";
 import { ModelSettings } from "@/components/settings/ModelSettings";
 import { useAppDialog } from "@/hooks/useAppDialog";
 import { useTheme } from "@/hooks/useTheme";
@@ -207,6 +208,8 @@ export function SettingsPage() {
               recent questions.
             </span>
           </label>
+
+          {settings && <ChatInstructionsSettings initial={settings.chat_instructions} />}
 
           {/* Chat Behavior Section */}
           <section>

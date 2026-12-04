@@ -1,5 +1,16 @@
 export type MessageRole = "user" | "assistant";
 
+export interface ChatContextUsage {
+  sections: { name: string; text: string; tokens: number }[];
+  estimated_input_tokens: number;
+  input_budget: number;
+  context_window: number | null;
+  response_reserve: number;
+  compacted: boolean;
+  over_budget: boolean;
+  provider_prompt_tokens: number | null;
+}
+
 export interface ResultColumn {
   key: string;
   label: string;
@@ -43,6 +54,7 @@ export interface ChatMessage {
   model_name?: string;
   total_tokens?: number;
   is_error?: boolean;
+  context_usage?: ChatContextUsage | null;
   followups?: string[];
   chart_url?: string;
 }

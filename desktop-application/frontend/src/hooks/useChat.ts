@@ -6,7 +6,7 @@ import {
   deleteMessageBranch,
   editMessage,
   getChatSources,
-  getMessages,
+  getChatMessagePage,
   getSessions,
   regenerateMessage,
   saveChatSources,
@@ -26,6 +26,12 @@ export function useChat() {
   const [sourceSheetIds, setSourceSheetIds] = useState<string[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
+  const [previousCursor, setPreviousCursor] = useState<string | null>(null);
+  const [hasNewerMessages, setHasNewerMessages] = useState(false);
+  const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
+  const olderRequest = useRef<AbortController | null>(null);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendFailure, setSendFailure] = useState<{
@@ -42,7 +48,14 @@ export function useChat() {
 
   const pendingRequest = useRef<AbortController | null>(null);
   const stopGeneration = useCallback(() => pendingRequest.current?.abort(), []);
-  useEffect(() => () => pendingRequest.current?.abort(), []);
+  useEffect(
+    () => () => {
+      pendingRequest.current?.abort();
+      historyRequest.current?.abort();
+      olderRequest.current?.abort();
+    },
+    []
+  );
 
   const activeSessionIdRef = useRef<string | null>(null);
 
@@ -96,7 +109,16 @@ export function useChat() {
   }, [addToast]);
 
   const selectSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, focus?: string) => {
+      historyRequest.current?.abort();
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+      setIsLoadingOlder(false);
+      const request = new AbortController();
+      historyRequest.current = request;
+      setPreviousCursor(null);
+      setHasNewerMessages(false);
+      setFocusedMessageId(focus ?? null);
       activeSessionIdRef.current = sessionId;
       setActiveSessionId(sessionId);
       setSourceSheetIds(null);
@@ -104,19 +126,22 @@ export function useChat() {
       setIsLoadingMessages(true);
       try {
         const [data, sources] = await Promise.all([
-          getMessages(sessionId),
+          getChatMessagePage(sessionId, { focus, signal: request.signal }),
           getChatSources(sessionId),
         ]);
-        if (activeSessionIdRef.current !== sessionId) return;
-        setMessages(data);
+        if (request.signal.aborted || activeSessionIdRef.current !== sessionId) return;
+        setMessages(data.messages);
+        setPreviousCursor(data.previous_cursor);
+        setHasNewerMessages(data.has_newer);
         setSourceSheetIds(sources);
-        const lastMsg = data[data.length - 1];
+        const lastMsg = data.messages.at(-1);
         if (lastMsg?.role === "assistant" && lastMsg.followups) {
           setFollowups(lastMsg.followups);
         } else {
           setFollowups([]);
         }
       } catch (err: unknown) {
+        if (request.signal.aborted) return;
         const e = err as { message?: string };
         addToast({
           type: "error",
@@ -124,13 +149,51 @@ export function useChat() {
           description: e?.message ?? "Failed to load messages",
         });
       } finally {
-        if (activeSessionIdRef.current === sessionId) setIsLoadingMessages(false);
+        if (!request.signal.aborted && activeSessionIdRef.current === sessionId)
+          setIsLoadingMessages(false);
       }
     },
     [addToast]
   );
 
+  const loadOlderMessages = useCallback(async () => {
+    if (!activeSessionId || !previousCursor || olderRequest.current || isLoadingMessages)
+      return false;
+    const request = new AbortController();
+    olderRequest.current = request;
+    setIsLoadingOlder(true);
+    try {
+      const page = await getChatMessagePage(activeSessionId, {
+        before: previousCursor,
+        signal: request.signal,
+      });
+      if (request.signal.aborted || activeSessionIdRef.current !== activeSessionId) return false;
+      setMessages((current) => {
+        const existing = new Set(current.map((message) => message.id));
+        return [...page.messages.filter((message) => !existing.has(message.id)), ...current];
+      });
+      setPreviousCursor(page.previous_cursor);
+      return true;
+    } catch {
+      if (!request.signal.aborted)
+        addToast({ type: "error", title: "Could not load older messages" });
+      return false;
+    } finally {
+      if (olderRequest.current === request) {
+        olderRequest.current = null;
+        setIsLoadingOlder(false);
+      }
+    }
+  }, [activeSessionId, previousCursor, isLoadingMessages, addToast]);
+
   const startNewChat = useCallback(() => {
+    historyRequest.current?.abort();
+    olderRequest.current?.abort();
+    olderRequest.current = null;
+    setIsLoadingOlder(false);
+    setPreviousCursor(null);
+    setHasNewerMessages(false);
+    setFocusedMessageId(null);
     activeSessionIdRef.current = null;
     setActiveSessionId(null);
     setSourceSheetIds(null);
@@ -280,8 +343,12 @@ export function useChat() {
           });
         }
         // The server saves the user's question before generating its answer.
-        const data = await getMessages(sessionId).catch(() => null);
-        if (data?.length && activeSessionIdRef.current === sessionId) setMessages(data);
+        const data = await getChatMessagePage(sessionId).catch(() => null);
+        if (data && activeSessionIdRef.current === sessionId) {
+          setMessages(data.messages);
+          setPreviousCursor(data.previous_cursor);
+          setHasNewerMessages(false);
+        }
       } finally {
         pendingRequest.current = null;
         setIsSending(false);
@@ -375,8 +442,12 @@ export function useChat() {
           });
         }
         // Re-load to sync state
-        const data = await getMessages(activeSessionId).catch(() => null);
-        if (data && activeSessionIdRef.current === activeSessionId) setMessages(data);
+        const data = await getChatMessagePage(activeSessionId).catch(() => null);
+        if (data && activeSessionIdRef.current === activeSessionId) {
+          setMessages(data.messages);
+          setPreviousCursor(data.previous_cursor);
+          setHasNewerMessages(false);
+        }
       } finally {
         pendingRequest.current = null;
         setSqlRetryStatus(null);
@@ -452,6 +523,11 @@ export function useChat() {
     messages,
     isLoadingSessions,
     isLoadingMessages,
+    hasOlderMessages: Boolean(previousCursor),
+    hasNewerMessages,
+    isLoadingOlder,
+    focusedMessageId,
+    loadOlderMessages,
     isSending,
     stopGeneration,
     sourceSheetIds,

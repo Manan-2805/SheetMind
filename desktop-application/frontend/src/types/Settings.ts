@@ -45,6 +45,7 @@ export interface Settings {
   provider_profiles: ProviderProfile[];
   active_provider_id: string | null;
   allow_hosted_suggestions: boolean;
+  chat_instructions: string;
 }
 
 export type SettingsUpdate = Omit<

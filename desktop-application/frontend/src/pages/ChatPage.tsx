@@ -1,8 +1,9 @@
 import { Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { exportMessage, getMessageData, setMessageFeedback } from "@/api/chatApi";
 import { getDataSources } from "@/api/dataSourcesApi";
 import { createSavedQuery, generateLabel } from "@/api/savedQueriesApi";
+import { ChatContextIndicator } from "@/components/chat/ChatContextIndicator";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { ChatMessage } from "@/components/chat/ChatMessage";
@@ -31,6 +32,12 @@ interface ChatPageProps {
   startNewChat: () => void | Promise<unknown>;
   activeSessionId: string | null;
   sessionTitle?: string;
+  hasOlderMessages?: boolean;
+  hasNewerMessages?: boolean;
+  isLoadingOlder?: boolean;
+  focusMessageId?: string | null;
+  onLoadOlder?: () => Promise<boolean>;
+  onJumpToLatest?: () => void;
   onUpdateMessage?: (msg: ChatMessageType) => void;
   onDeleteMessage?: (id: string) => void;
   onEditMessage?: (id: string, content: string, files: string[]) => void;
@@ -59,6 +66,12 @@ export function ChatPage({
   loadSessions,
   activeSessionId,
   sessionTitle,
+  hasOlderMessages,
+  hasNewerMessages,
+  isLoadingOlder,
+  focusMessageId,
+  onLoadOlder,
+  onJumpToLatest,
   onUpdateMessage,
   onDeleteMessage,
   onEditMessage,
@@ -69,7 +82,14 @@ export function ChatPage({
 }: ChatPageProps) {
   const [inputValue, setInputValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollAnchor = useRef<{ first: string | undefined; top: number; height: number } | null>(
+    null
+  );
+  const atLatest = useRef(true);
+  const landedFocus = useRef<string | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
+  const [activeDot, setActiveDot] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const isFirstLoad = useRef(true);
   const [sourceFiles, setSourceFiles] = useState<DataSource[] | null>(null);
   const [sqlModal, setSqlModal] = useState<{ sql: string } | null>(null);
@@ -120,19 +140,77 @@ export function ChatPage({
     }
   }, [loadSessions]);
 
-  useEffect(() => {
-    // Prevent the entire window from being shifted by browser's scroll-into-view behavior
-    window.scrollTo(0, 0);
-  }, [activeSessionId, isLoadingMessages]);
+  const jumpTo = useCallback((id: string) => {
+    const scroll = scrollRef.current;
+    const target = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+    if (!scroll || !target) return false;
+    atLatest.current = false;
+    scroll.scrollTop +=
+      target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 30;
+    setHighlight(id);
+    setActiveDot(id);
+    setShowLatest(true);
+    return true;
+  }, []);
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll || isLoadingMessages) return;
+    const anchor = scrollAnchor.current;
+    if (anchor && anchor.first !== messages[0]?.id) {
+      scroll.scrollTop = anchor.top + scroll.scrollHeight - anchor.height;
+      scrollAnchor.current = null;
+      return;
+    }
+    if (focusMessageId) {
+      if (landedFocus.current !== focusMessageId && jumpTo(focusMessageId))
+        landedFocus.current = focusMessageId;
+      return;
+    }
+    if (landedFocus.current || atLatest.current) {
+      landedFocus.current = null;
+      atLatest.current = true;
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+  }, [messages, isLoadingMessages, focusMessageId, jumpTo]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [messages, isLoadingMessages]);
+    if (!highlight) return;
+    const timer = window.setTimeout(() => setHighlight(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
+
+  const updateScroll = (scroll: HTMLDivElement) => {
+    atLatest.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 140;
+    setShowLatest(!atLatest.current);
+    const viewport = scroll.getBoundingClientRect();
+    const users = Array.from(scroll.querySelectorAll<HTMLElement>("[data-message-user]"));
+    const current =
+      users.findLast((item) => item.getBoundingClientRect().top <= viewport.top + 100) ?? users[0];
+    setActiveDot(current?.dataset.messageId ?? null);
+    if (
+      scroll.scrollTop > 90 ||
+      !hasOlderMessages ||
+      isLoadingOlder ||
+      scrollAnchor.current ||
+      !onLoadOlder
+    )
+      return;
+    scrollAnchor.current = {
+      first: messages[0]?.id,
+      top: scroll.scrollTop,
+      height: scroll.scrollHeight,
+    };
+    void onLoadOlder().then((loaded) => {
+      if (!loaded) scrollAnchor.current = null;
+    });
+  };
+
+  const jumpToLatest = () => {
+    atLatest.current = true;
+    if (focusMessageId || hasNewerMessages) onJumpToLatest?.();
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  };
 
   const availableSheetIds = (sourceFiles ?? []).flatMap((source) =>
     source.sheets.map((sheet) => sheet.id)
@@ -142,7 +220,8 @@ export function ChatPage({
     : availableSheetIds;
 
   const handleSend = async (text: string, files: string[]) => {
-    if (!text || isSending) return;
+    if (!text || isSending || hasNewerMessages) return;
+    atLatest.current = true;
     setInputValue("");
     await sendChatMessage(text, files, selectedSheets);
   };
@@ -459,6 +538,7 @@ export function ChatPage({
     });
   };
 
+  const loadedQuestions = messages.filter((message) => message.role === "user");
   const isEmpty = messages.length === 0 && !isLoadingMessages;
 
   return (
@@ -482,67 +562,123 @@ export function ChatPage({
             isComposing={Boolean(inputValue)}
           />
         ) : (
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin">
-            <div className="mx-auto max-w-3xl">
-              {groupedMessages.map((msg: ChatMessageType & { versions?: ChatMessageType[] }) => (
-                <ChatMessage
-                  key={msg.id}
-                  message={msg}
-                  onRetry={
-                    !isSending &&
-                    (msg.is_error ||
-                      (!sendError && msg.role === "user" && messages.at(-1)?.id === msg.id))
-                      ? () => retryQuestion(msg)
-                      : undefined
-                  }
-                  onRegenerate={() => {
-                    const userMsg =
-                      msg.role === "user"
-                        ? msg
-                        : groupedMessages.find(
-                            (m: ChatMessageType) => m.id === msg.parent_user_message_id
-                          );
-                    if (userMsg) handleRegenerate(userMsg);
-                  }}
-                  onThumbUp={() => handleThumbUp(msg)}
-                  onThumbDown={() => handleThumbDown(msg)}
-                  onViewChart={() => handleViewChart(msg)}
-                  onDownload={() => handleExport(msg)}
-                  onViewSQL={() => handleViewSQL(msg)}
-                  onStar={() => handleOpenSaveModal(msg)}
-                  onCopy={() => handleCopyMessage(msg)}
-                  onEdit={(_id, content, files) => handleEditMessage(msg, content, files)}
-                  onDelete={() => handleDeleteMessage(msg)}
-                  onVersionChange={(delta: number) =>
-                    msg.parent_user_message_id &&
-                    handleVersionChange(msg.parent_user_message_id, delta)
-                  }
-                />
-              ))}
-              {sqlRetryStatus && (
-                <div
-                  className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl backdrop-blur-md animate-pulse"
-                  style={{
-                    backgroundColor: "rgba(239, 68, 68, 0.1)",
-                    border: "1px solid rgba(239, 68, 68, 0.2)",
-                    boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.2)",
-                  }}
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                    <span className="text-body-em text-red-400">
-                      Retrying SQL... (Attempt {sqlRetryStatus.attempt} of {sqlRetryStatus.max})
-                    </span>
+          <div className="relative flex min-h-0 flex-1">
+            <div
+              ref={scrollRef}
+              onScroll={(event) => updateScroll(event.currentTarget)}
+              className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin [overflow-anchor:none]"
+              data-chat-transcript
+            >
+              <div className="mx-auto max-w-3xl">
+                {isLoadingOlder && (
+                  <output className="absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg bg-bg-elevated px-3 py-1 text-ui-label">
+                    Loading older messages…
+                  </output>
+                )}
+                {groupedMessages.map((msg: ChatMessageType & { versions?: ChatMessageType[] }) => (
+                  <div
+                    key={msg.id}
+                    data-message-id={msg.id}
+                    data-message-user={msg.role === "user" ? "true" : undefined}
+                    data-highlighted={highlight === msg.id}
+                    className="rounded-xl transition-colors data-[highlighted=true]:bg-accent/15"
+                  >
+                    <ChatMessage
+                      message={msg}
+                      onRetry={
+                        !isSending &&
+                        (msg.is_error ||
+                          (!hasNewerMessages &&
+                            !sendError &&
+                            msg.role === "user" &&
+                            messages.at(-1)?.id === msg.id))
+                          ? () => retryQuestion(msg)
+                          : undefined
+                      }
+                      onRegenerate={() => {
+                        const userMsg =
+                          msg.role === "user"
+                            ? msg
+                            : groupedMessages.find(
+                                (m: ChatMessageType) => m.id === msg.parent_user_message_id
+                              );
+                        if (userMsg) handleRegenerate(userMsg);
+                      }}
+                      onThumbUp={() => handleThumbUp(msg)}
+                      onThumbDown={() => handleThumbDown(msg)}
+                      onViewChart={() => handleViewChart(msg)}
+                      onDownload={() => handleExport(msg)}
+                      onViewSQL={() => handleViewSQL(msg)}
+                      onStar={() => handleOpenSaveModal(msg)}
+                      onCopy={() => handleCopyMessage(msg)}
+                      onEdit={(_id, content, files) => handleEditMessage(msg, content, files)}
+                      onDelete={() => handleDeleteMessage(msg)}
+                      onVersionChange={(delta: number) =>
+                        msg.parent_user_message_id &&
+                        handleVersionChange(msg.parent_user_message_id, delta)
+                      }
+                    />
                   </div>
-                  {sqlRetryStatus.error && (
-                    <span className="text-body text-red-500 text-sm truncate max-w-md">
-                      Error: {sqlRetryStatus.error}
-                    </span>
-                  )}
-                </div>
-              )}
-              <div ref={bottomRef} />
+                ))}
+                {sqlRetryStatus && (
+                  <div
+                    className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl backdrop-blur-md animate-pulse"
+                    style={{
+                      backgroundColor: "rgba(239, 68, 68, 0.1)",
+                      border: "1px solid rgba(239, 68, 68, 0.2)",
+                      boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.2)",
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                      <span className="text-body-em text-red-400">
+                        Retrying SQL... (Attempt {sqlRetryStatus.attempt} of {sqlRetryStatus.max})
+                      </span>
+                    </div>
+                    {sqlRetryStatus.error && (
+                      <span className="text-body text-red-500 text-sm truncate max-w-md">
+                        Error: {sqlRetryStatus.error}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+            {loadedQuestions.length >= 8 && (
+              <nav
+                aria-label="Loaded chat questions"
+                className="desktop-glass absolute right-2 top-12 hidden max-h-[65%] overflow-auto rounded-full px-1 py-2 md:block"
+              >
+                {loadedQuestions.map((question) => (
+                  <button
+                    type="button"
+                    key={question.id}
+                    onClick={() => jumpTo(question.id)}
+                    aria-current={activeDot === question.id}
+                    title={question.content}
+                    aria-label={question.content.slice(0, 140)}
+                    className="grid size-5 place-items-center rounded-full hover:bg-bg-hover"
+                  >
+                    <span
+                      className={
+                        activeDot === question.id
+                          ? "size-2.5 rounded-full bg-accent"
+                          : "size-1.5 rounded-full bg-text-secondary"
+                      }
+                    />
+                  </button>
+                ))}
+              </nav>
+            )}
+            {(showLatest || hasNewerMessages) && (
+              <button
+                type="button"
+                className="desktop-glass absolute right-5 bottom-3 rounded-full px-4 py-2 text-ui-label"
+                onClick={jumpToLatest}
+              >
+                Jump to latest
+              </button>
+            )}
           </div>
         )}
 
@@ -571,11 +707,18 @@ export function ChatPage({
               )}
             </div>
           )}
+          <ChatContextIndicator
+            sessionId={activeSessionId}
+            question={inputValue}
+            sheetIds={selectedSheets}
+            lastUsage={messages.findLast((message) => message.context_usage)?.context_usage}
+            enabled={!isSending && sourceFiles !== null}
+          />
           <ChatInput
             value={inputValue}
             onChange={setInputValue}
             onSend={handleSend}
-            isLoading={isSending || isLoadingMessages || sourceFiles === null}
+            isLoading={isSending || isLoadingMessages || hasNewerMessages || sourceFiles === null}
             onStop={isSending ? stopGeneration : undefined}
             followups={followups}
             onFollowupClick={onFollowupClick}

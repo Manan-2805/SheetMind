@@ -1,5 +1,6 @@
 # AI changelog
 
+- Page chat history by whole turns, search all stored titles and questions, and navigate loaded questions. Show effective prompt sections, allow custom instructions, and compact older context within the selected model's input budget.
 - Load the profile theme at startup, refresh source-specific chat starters in the background, and name conversations from their first successful answer. Manage Ollama and hosted models in one table with explicit activation and connection testing.
 - Use one keyboard-safe dialog for destructive actions and conversation renaming, with Cancel focused first. Increase the blur of clear desktop glass surfaces.
 - Generate a manual guide for local and hosted models with graded chat prompts, verified workbook examples, and edit scripts for all eight demo sheets.
