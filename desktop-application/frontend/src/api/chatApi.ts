@@ -87,12 +87,12 @@ export async function sendMessage(
   content: string,
   referencedFiles: string[],
   signal?: AbortSignal,
-  parentUserMessageId?: string
+  userMessageId?: string
 ): Promise<ChatMessage> {
   try {
     const res: AxiosResponse<ChatMessage> = await client.post(
       `/chat/sessions/${sessionId}/messages`,
-      { content, referenced_files: referencedFiles, parent_user_message_id: parentUserMessageId },
+      { content, referenced_files: referencedFiles, user_message_id: userMessageId },
       { signal }
     );
     return res.data;

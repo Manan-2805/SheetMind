@@ -81,7 +81,13 @@ export type MutationOperation =
   | { type: "row_add"; rows: Record<string, CellValue>[] }
   | { type: "column_add"; column: string; value?: MutationExpression; filters?: MutationFilter[] }
   | { type: "column_delete"; column: string }
-  | { type: "formula_injection"; column: string; template: string; filters?: MutationFilter[] };
+  | {
+      type: "formula_injection";
+      column?: string | null;
+      cell?: string | null;
+      template: string;
+      filters?: MutationFilter[];
+    };
 
 export interface DiffRow {
   rowIndex: number;

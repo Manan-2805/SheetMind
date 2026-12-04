@@ -11,6 +11,7 @@ import { FeedbackModal } from "@/components/chat/FeedbackModal";
 import { RegenerateModal } from "@/components/chat/RegenerateModal";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonChatMessage } from "@/components/skeletons/SkeletonChatMessage";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
@@ -22,6 +23,7 @@ interface ChatPageProps {
   isSending: boolean;
   stopGeneration: () => void;
   sendError: string | null;
+  onRetrySend?: () => Promise<void>;
   sendChatMessage: (content: string, files?: string[], sources?: string[]) => Promise<void>;
   sourceSheetIds: string[] | null;
   onUpdateSources: (ids: string[]) => Promise<void>;
@@ -49,6 +51,7 @@ export function ChatPage({
   isSending,
   stopGeneration,
   sendError,
+  onRetrySend,
   sendChatMessage,
   sourceSheetIds,
   onUpdateSources,
@@ -84,6 +87,7 @@ export function ChatPage({
   } | null>(null);
   const [regenerateModal, setRegenerateModal] = useState<ChatMessageType | null>(null);
   const { addToast } = useToast();
+  const { confirmAction } = useAppDialog();
 
   useEffect(() => {
     let request = 0;
@@ -199,24 +203,40 @@ export function ChatPage({
   );
 
   const handleDeleteMessage = useCallback(
-    (msg: ChatMessageType) => {
-      if (onDeleteMessage) {
+    async (msg: ChatMessageType) => {
+      if (
+        onDeleteMessage &&
+        (await confirmAction({
+          title: "Delete message",
+          description:
+            "This message and all messages after it will be removed from this conversation.",
+          confirmLabel: "Delete messages",
+        }))
+      ) {
         onDeleteMessage(msg.id);
       }
     },
-    [onDeleteMessage]
+    [onDeleteMessage, confirmAction]
   );
 
   const handleEditMessage = useCallback(
-    (msg: ChatMessageType, newContent?: string, newFiles?: string[]) => {
-      if (onEditMessage) {
-        if (newContent !== undefined) {
-          // This is called when saving from the inline editor
-          onEditMessage(msg.id, newContent, newFiles ?? msg.referenced_files ?? []);
-        }
-      }
+    async (msg: ChatMessageType, newContent: string, newFiles: string[]) => {
+      if (!onEditMessage) return false;
+      const index = messages.findIndex((message) => message.id === msg.id);
+      if (index === -1) return false;
+      if (
+        index < messages.length - 1 &&
+        !(await confirmAction({
+          title: "Edit earlier message",
+          description: "Saving this edit will remove later messages and generate a new answer.",
+          confirmLabel: "Save and regenerate",
+        }))
+      )
+        return false;
+      onEditMessage(msg.id, newContent, newFiles);
+      return true;
     },
-    [onEditMessage]
+    [onEditMessage, messages, confirmAction]
   );
 
   const handleViewChart = useCallback(
@@ -409,6 +429,20 @@ export function ChatPage({
     return groups;
   }, [messages, activeVersions]);
 
+  const retryQuestion = (message: ChatMessageType) => {
+    const question =
+      message.role === "user"
+        ? message
+        : messages.find((item) => item.id === message.parent_user_message_id);
+    if (!question || isSending || !onRegenerateSubmit) return;
+    setActiveVersions((versions) => {
+      const next = { ...versions };
+      delete next[question.id];
+      return next;
+    });
+    onRegenerateSubmit(question, "", "");
+  };
+
   const handleVersionChange = (parentMsgId: string, delta: number) => {
     const versions = groupedMessages.find(
       (m: ChatMessageType & { versions?: ChatMessageType[] }) =>
@@ -443,6 +477,13 @@ export function ChatPage({
                 <ChatMessage
                   key={msg.id}
                   message={msg}
+                  onRetry={
+                    !isSending &&
+                    (msg.is_error ||
+                      (!sendError && msg.role === "user" && messages.at(-1)?.id === msg.id))
+                      ? () => retryQuestion(msg)
+                      : undefined
+                  }
                   onRegenerate={() => {
                     const userMsg =
                       msg.role === "user"
@@ -504,9 +545,19 @@ export function ChatPage({
           {sendError && (
             <div
               role="alert"
-              className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
+              className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
             >
-              {sendError}
+              <span>{sendError}</span>
+              {onRetrySend && (
+                <button
+                  type="button"
+                  className="desktop-list-action shrink-0"
+                  disabled={isSending}
+                  onClick={() => void onRetrySend()}
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
           <ChatInput

@@ -11,7 +11,7 @@ import {
   testLLM,
   updateSettings,
 } from "@/api/settingsApi";
-import { useCountdown } from "@/hooks/useCountdown";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useTheme } from "@/hooks/useTheme";
 import { useToast } from "@/hooks/useToast";
 import type { LLMProvider, ProviderProfile, Theme } from "@/types/Settings";
@@ -35,34 +35,27 @@ interface DestructiveButtonProps {
 }
 
 function DestructiveButton({ label, description, onConfirm }: DestructiveButtonProps) {
-  const { count, isRunning, start, cancel } = useCountdown(3);
-  const [isConfirming, setIsConfirming] = useState(false);
+  const { confirmAction } = useAppDialog();
+  const { addToast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleClick = async () => {
-    if (isLoading) return;
-    if (!isConfirming) {
-      start();
-      setIsConfirming(true);
-    } else if (isRunning) {
-      cancel();
-      setIsConfirming(false);
-    } else if (count === 0) {
-      setIsLoading(true);
-      cancel();
-      setIsConfirming(false);
+    if (isLoading || !(await confirmAction({ title: label, description, confirmLabel: label }))) {
+      return;
+    }
+    setIsLoading(true);
+    try {
       await onConfirm();
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Could not complete the request",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
       setIsLoading(false);
     }
   };
-
-  const buttonText = isLoading
-    ? "Processing..."
-    : isConfirming && isRunning
-      ? `Confirm in ${count}...`
-      : isConfirming && count === 0
-        ? "Confirm now"
-        : label;
 
   return (
     <div
@@ -78,24 +71,12 @@ function DestructiveButton({ label, description, onConfirm }: DestructiveButtonP
         </p>
       </div>
       <button
-        onClick={handleClick}
-        onBlur={() => {
-          if (!isLoading) {
-            cancel();
-            setIsConfirming(false);
-          }
-        }}
+        type="button"
+        onClick={() => void handleClick()}
         disabled={isLoading}
-        className="rounded-lg px-4 py-2 text-xs font-semibold transition-all duration-[120ms] active:scale-[0.97]"
-        style={{
-          border: isConfirming
-            ? "1px solid var(--color-destructive)"
-            : "1px solid var(--color-border-default)",
-          color: isConfirming ? "var(--color-destructive)" : "var(--color-text-secondary)",
-          backgroundColor: isConfirming ? "rgba(239, 68, 68, 0.1)" : "transparent",
-        }}
+        className="rounded-lg border border-border-default px-4 py-2 text-xs font-semibold text-destructive disabled:opacity-50"
       >
-        {buttonText}
+        {isLoading ? "Processing..." : label}
       </button>
     </div>
   );
@@ -890,7 +871,7 @@ export function SettingsPage() {
             >
               <DestructiveButton
                 label="Clear Chat History"
-                description="Delete all conversation data permanently"
+                description="Permanently delete all conversations, messages, and associated charts."
                 onConfirm={async () => {
                   await clearChatHistory();
                   addToast({ type: "success", title: "History Cleared" });
@@ -898,7 +879,7 @@ export function SettingsPage() {
               />
               <DestructiveButton
                 label="Delete All Files"
-                description="Wipe all uploaded datasets and partitions"
+                description="Permanently delete all uploaded files, imported sheets, and workbook backups."
                 onConfirm={async () => {
                   await deleteAllFiles();
                   addToast({ type: "success", title: "Files Deleted" });

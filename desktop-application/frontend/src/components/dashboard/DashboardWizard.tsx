@@ -18,6 +18,7 @@ import { v4 as uuidv4 } from "uuid";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { dashboardsApi } from "../../api/dashboardsApi";
 import { getSavedQueries, runSavedQuery } from "../../api/savedQueriesApi";
 import { useToast } from "../../hooks/useToast";
@@ -365,6 +366,7 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
   initialDashboard,
 }) => {
   const { addToast } = useToast();
+  const { confirmAction } = useAppDialog();
   const [step, setStep] = useState(initialDashboard ? 2 : 1);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [layout, setLayout] = useState<any[]>(
@@ -818,10 +820,20 @@ export const DashboardWizard: React.FC<DashboardWizardProps> = ({
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
-                            onClick={() => {
-                              setLayout(layout.filter((l) => String(l.i) !== w.id));
-                              setWidgets(widgets.filter((ww) => ww.id !== w.id));
-                              if (selectedWidgetId === w.id) setSelectedWidgetId(null);
+                            type="button"
+                            aria-label={`Remove ${w.label}`}
+                            onClick={async () => {
+                              const confirmed = await confirmAction({
+                                title: "Remove widget",
+                                description: `“${w.label}” will be removed from this dashboard layout.`,
+                                confirmLabel: "Remove widget",
+                              });
+                              if (!confirmed) return;
+                              setLayout((current) => current.filter((l) => String(l.i) !== w.id));
+                              setWidgets((current) =>
+                                current.filter((widget) => widget.id !== w.id)
+                              );
+                              setSelectedWidgetId((current) => (current === w.id ? null : current));
                             }}
                             className="text-muted-foreground hover:text-destructive p-0.5 rounded"
                           >

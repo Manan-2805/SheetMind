@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { AppShell } from "@/components/layout/AppShell";
+import { AppDialogProvider } from "@/components/ui/AppDialogProvider";
 import { Toast } from "@/components/ui/Toast";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { OnboardingPage } from "@/pages/OnboardingPage";
@@ -16,14 +17,16 @@ export default function App() {
 
   return (
     <ToastProvider>
-      {username ? (
-        <AppShell />
-      ) : (
-        <>
-          <OnboardingPage onComplete={handleOnboardingComplete} />
-          <Toast />
-        </>
-      )}
+      <AppDialogProvider>
+        {username ? (
+          <AppShell />
+        ) : (
+          <>
+            <OnboardingPage onComplete={handleOnboardingComplete} />
+            <Toast />
+          </>
+        )}
+      </AppDialogProvider>
     </ToastProvider>
   );
 }

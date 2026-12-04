@@ -31,6 +31,7 @@ export function useChat() {
   const [sendFailure, setSendFailure] = useState<{
     sessionId: string | null;
     message: string;
+    retry: () => Promise<void>;
   } | null>(null);
   const [followups, setFollowups] = useState<string[]>([]);
   const [sqlRetryStatus, setSqlRetryStatus] = useState<{
@@ -134,6 +135,7 @@ export function useChat() {
     setActiveSessionId(null);
     setSourceSheetIds(null);
     setIsLoadingMessages(false);
+    setSendFailure(null);
     setMessages([]);
     setFollowups([]);
   }, []);
@@ -153,20 +155,29 @@ export function useChat() {
   );
 
   const sendChatMessage = useCallback(
-    async (content: string, referencedFiles: string[] = [], initialSources?: string[]) => {
+    async (
+      content: string,
+      referencedFiles: string[] = [],
+      initialSources?: string[],
+      attempt?: { sessionId: string | null; messageId: string }
+    ): Promise<void> => {
       if (pendingRequest.current) return;
       const controller = new AbortController();
       pendingRequest.current = controller;
       setIsSending(true);
       setSendFailure(null);
-      let sessionId = activeSessionId;
+      const messageId = attempt?.messageId ?? `msg-${crypto.randomUUID().replaceAll("-", "")}-u`;
+      let sessionId = attempt?.sessionId ?? activeSessionId;
       let isNewSession = false;
+      const retry = () =>
+        sendChatMessage(content, referencedFiles, initialSources, { sessionId, messageId });
 
       if (!sessionId) {
         try {
           const session = await createSession(controller.signal, initialSources);
           setSessions((prev) => [session, ...prev]);
           sessionId = session.id;
+          activeSessionIdRef.current = sessionId;
           setActiveSessionId(sessionId);
           setSourceSheetIds(initialSources ?? null);
           isNewSession = true;
@@ -176,6 +187,7 @@ export function useChat() {
             setSendFailure({
               sessionId: null,
               message: e?.message ?? "Could not start a conversation.",
+              retry,
             });
           }
           pendingRequest.current = null;
@@ -185,7 +197,7 @@ export function useChat() {
       }
 
       const userMessage: ChatMessage = {
-        id: `optimistic-user-${Date.now()}`,
+        id: messageId,
         session_id: sessionId,
         role: "user",
         content,
@@ -203,7 +215,11 @@ export function useChat() {
         parent_user_message_id: userMessage.id,
       };
 
-      setMessages((prev) => [...prev, userMessage, typingMessage]);
+      setMessages((prev) =>
+        prev.some((message) => message.id === messageId)
+          ? [...prev, typingMessage]
+          : [...prev, userMessage, typingMessage]
+      );
       setSqlRetryStatus(null);
       if (isNewSession) {
         navigate(`/${sessionId}`, { replace: true });
@@ -213,11 +229,17 @@ export function useChat() {
         if (!isNewSession && sourceSheetIds === null && initialSources !== undefined) {
           setSourceSheetIds(await saveChatSources(sessionId, initialSources));
         }
-        const response = await sendMessage(sessionId, content, referencedFiles, controller.signal);
+        const response = await sendMessage(
+          sessionId,
+          content,
+          referencedFiles,
+          controller.signal,
+          messageId
+        );
         setSqlRetryStatus(null);
         setMessages((prev) => {
           const updated = prev
-            .filter((m) => m.id !== TYPING_ID)
+            .filter((m) => m.id !== TYPING_ID && m.id !== response.id)
             .map((m) => {
               if (m.id === userMessage.id && response.parent_user_message_id) {
                 return { ...m, id: response.parent_user_message_id };
@@ -245,7 +267,11 @@ export function useChat() {
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
         const e = err as { message?: string };
         if (!controller.signal.aborted) {
-          setSendFailure({ sessionId, message: e?.message ?? "Could not send the message." });
+          setSendFailure({
+            sessionId,
+            message: e?.message ?? "Could not send the message.",
+            retry,
+          });
         }
         // The server saves the user's question before generating its answer.
         const data = await getMessages(sessionId).catch(() => null);
@@ -277,8 +303,10 @@ export function useChat() {
   );
 
   const editMessageHandler = useCallback(
-    async (messageId: string, content: string, referencedFiles: string[]) => {
+    async (messageId: string, content: string, referencedFiles: string[]): Promise<void> => {
       if (!activeSessionId || pendingRequest.current) return;
+      const targetMsg = messages.find((m) => m.id === messageId);
+      if (!targetMsg) return;
       const controller = new AbortController();
       pendingRequest.current = controller;
       setSendFailure(null);
@@ -293,9 +321,6 @@ export function useChat() {
         parent_user_message_id: messageId,
       };
 
-      const targetMsg = messages.find((m) => m.id === messageId);
-      if (!targetMsg) return;
-
       // Optimistically update: delete everything after targetMsg time and add typing
       setMessages((prev) => [
         ...prev.filter((m) => m.created_at < targetMsg.created_at),
@@ -303,7 +328,6 @@ export function useChat() {
           ...targetMsg,
           content,
           referenced_files: referencedFiles,
-          created_at: new Date().toISOString(),
         },
         typingMessage,
       ]);
@@ -338,7 +362,11 @@ export function useChat() {
         const e = err as { message?: string };
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
         if (!controller.signal.aborted) {
-          setSendFailure({ sessionId: activeSessionId, message: e.message ?? "Failed to edit" });
+          setSendFailure({
+            sessionId: activeSessionId,
+            message: e.message ?? "Failed to edit",
+            retry: () => editMessageHandler(messageId, content, referencedFiles),
+          });
         }
         // Re-load to sync state
         const data = await getMessages(activeSessionId).catch(() => null);
@@ -353,7 +381,7 @@ export function useChat() {
   );
 
   const regenerateResponseHandler = useCallback(
-    async (msg: ChatMessage, reason: string, instruction: string) => {
+    async (msg: ChatMessage, reason: string, instruction: string): Promise<void> => {
       if (!activeSessionId || pendingRequest.current) return;
 
       // Find the actual user message that this assistant message belongs to
@@ -400,6 +428,7 @@ export function useChat() {
           setSendFailure({
             sessionId: activeSessionId,
             message: e.message ?? "Failed to regenerate",
+            retry: () => regenerateResponseHandler(msg, reason, instruction),
           });
         }
       } finally {
@@ -434,5 +463,6 @@ export function useChat() {
     setFollowups,
     sqlRetryStatus,
     sendError: sendFailure?.sessionId === activeSessionId ? sendFailure.message : null,
+    retrySend: sendFailure?.sessionId === activeSessionId ? sendFailure.retry : undefined,
   };
 }

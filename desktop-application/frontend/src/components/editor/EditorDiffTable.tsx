@@ -3,18 +3,20 @@ import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface EditorDiffTableProps {
   change: PendingChange;
+  disabled: boolean;
   onAccept: () => void;
   onReject: () => void;
   onContinue: () => void;
-  onRestore: () => void;
+  onPreviewAgain: () => void;
 }
 
 export function EditorDiffTable({
   change,
+  disabled,
   onAccept,
   onReject,
   onContinue,
-  onRestore,
+  onPreviewAgain,
 }: EditorDiffTableProps) {
   const isPending = change.status === "pending";
   const isAccepted = change.status === "accepted";
@@ -43,29 +45,39 @@ export function EditorDiffTable({
         <div className="flex items-center gap-2">
           {isPending && (
             <>
-              <button onClick={onContinue} className="text-xs text-accent hover:underline px-2">
+              <button
+                type="button"
+                onClick={onContinue}
+                className="text-xs text-accent hover:underline px-2"
+              >
                 Continue editing
               </button>
               <button
+                type="button"
+                disabled={disabled}
                 onClick={onReject}
                 className="h-8 rounded-lg px-3 text-xs font-medium border border-destructive text-destructive hover:bg-destructive/10 transition-colors"
               >
                 Reject
               </button>
               <button
+                type="button"
+                disabled={disabled}
                 onClick={onAccept}
-                className="h-8 rounded-lg px-4 text-xs font-medium bg-accent text-white hover:opacity-90 active:scale-95 transition-all shadow-sm"
+                className="h-8 rounded-lg px-4 text-xs font-medium bg-accent text-white hover:opacity-90 active:scale-95 transition-all shadow-sm disabled:opacity-50"
               >
-                Accept
+                {disabled ? "Applying…" : "Accept"}
               </button>
             </>
           )}
           {isRejected && (
             <button
-              onClick={onRestore}
+              type="button"
+              disabled={disabled}
+              onClick={onPreviewAgain}
               className="h-8 rounded-lg px-4 text-xs font-medium bg-accent text-white hover:opacity-90 transition-all"
             >
-              Restore
+              Preview again
             </button>
           )}
         </div>
@@ -85,11 +97,11 @@ export function EditorDiffTable({
           <tbody>
             {change.diffRows.map((row, idx) => (
               <tr
-                key={idx}
+                key={`${row.rowIndex}:${row.columnName}`}
                 className="border-b border-border-default/50 hover:bg-bg-hover transition-colors animate-in fade-in slide-in-from-left-2 duration-300"
                 style={{ animationDelay: `${Math.min(idx * 20, 500)}ms` }}
               >
-                <td className="py-2 px-3 text-tertiary font-mono">{row.rowIndex + 1}</td>
+                <td className="py-2 px-3 text-tertiary font-mono">{row.rowIndex + 2}</td>
                 <td className="py-2 px-3 font-medium">{row.columnName}</td>
                 <td
                   className="py-2 px-3"

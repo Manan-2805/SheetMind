@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { deleteSession, getSessions, updateSession } from "@/api/chatApi";
 import { SkeletonText } from "@/components/skeletons/SkeletonText";
 import { Drawer } from "@/components/ui/Drawer";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ChatSession } from "@/types/ChatMessage";
 import { formatAbsoluteDateTime, isToday, isWithinLastWeek, isYesterday } from "@/utils/formatDate";
@@ -32,6 +33,7 @@ export function HistoryDrawer({
   onSelectSession,
 }: HistoryDrawerProps) {
   const navigate = useNavigate();
+  const { confirmAction, promptText } = useAppDialog();
   const { addToast } = useToast();
   const [sessions, setSessions] = useState<ChatSession[] | null>(null);
   const [search, setSearch] = useState("");
@@ -78,7 +80,12 @@ export function HistoryDrawer({
   };
 
   const removeSession = async (session: ChatSession) => {
-    if (!confirm(`Delete “${session.title}”?`)) return;
+    const confirmed = await confirmAction({
+      title: "Delete conversation",
+      description: `“${session.title}” and all its messages and charts will be deleted.`,
+      confirmLabel: "Delete conversation",
+    });
+    if (!confirmed) return;
     try {
       await deleteSession(session.id);
       setSessions((current) => current?.filter((item) => item.id !== session.id) ?? null);
@@ -90,6 +97,17 @@ export function HistoryDrawer({
         description: (error as { message?: string }).message,
       });
     }
+  };
+
+  const renameSession = async (session: ChatSession) => {
+    const title = await promptText({
+      title: "Rename conversation",
+      description: "Choose how this conversation appears in chat history.",
+      label: "Conversation name",
+      initialValue: session.title,
+      confirmLabel: "Save name",
+    });
+    if (title && title !== session.title) await changeSession(session, { title });
   };
 
   const visible = sessions?.filter((session) =>
@@ -194,11 +212,7 @@ export function HistoryDrawer({
                             type="button"
                             className="desktop-list-action px-1"
                             aria-label="Rename session"
-                            onClick={() => {
-                              const title = prompt("Conversation name", session.title)?.trim();
-                              if (title && title !== session.title)
-                                void changeSession(session, { title });
-                            }}
+                            onClick={() => void renameSession(session)}
                           >
                             <Edit2 size={13} />
                           </button>

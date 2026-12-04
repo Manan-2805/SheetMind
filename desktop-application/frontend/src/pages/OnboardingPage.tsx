@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { deleteUser, listUsers, setupUser, type UserInfo } from "@/api/authApi";
 import logo from "@/assets/logo.png";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
@@ -11,13 +12,13 @@ interface OnboardingPageProps {
 }
 
 export function OnboardingPage({ onComplete }: OnboardingPageProps) {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [existingUsers, setExistingUsers] = useState<UserInfo[]>([]);
   const [mode, setMode] = useState<"select" | "new">("select");
   const [newUsername, setNewUsername] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [userToDelete, setUserToDelete] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setMounted(true), 10);
@@ -72,6 +73,12 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
   };
 
   const handleDeleteUser = async (username: string) => {
+    const confirmed = await confirmAction({
+      title: "Delete profile",
+      description: `Permanently delete “${username}” and all its files, chats, and charts.`,
+      confirmLabel: "Delete profile",
+    });
+    if (!confirmed) return;
     setIsLoading(true);
     try {
       await deleteUser(username);
@@ -85,7 +92,6 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
       if (users.length === 0) {
         setMode("new");
       }
-      setUserToDelete(null);
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({
@@ -208,7 +214,7 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
                 <div className="flex items-center gap-1">
                   <button
                     disabled={isLoading}
-                    onClick={() => setUserToDelete(user.username)}
+                    onClick={() => void handleDeleteUser(user.username)}
                     className="flex h-7 w-7 items-center justify-center rounded-md text-red-500 hover:bg-red-500/10 active:scale-95 transition-all duration-150"
                     title="Delete Profile"
                   >
@@ -272,50 +278,6 @@ export function OnboardingPage({ onComplete }: OnboardingPageProps) {
           </form>
         )}
       </div>
-
-      {userToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-          <div
-            className="w-full max-w-xs rounded-xl p-5"
-            style={{
-              backgroundColor: "var(--color-bg-elevated)",
-              border: "1px solid var(--color-border-default)",
-              boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-            }}
-          >
-            <h3
-              className="text-body-em font-semibold mb-2"
-              style={{ color: "var(--color-text-primary)" }}
-            >
-              Delete Profile?
-            </h3>
-            <p className="text-ui-label mb-4" style={{ color: "var(--color-text-secondary)" }}>
-              This will permanently delete all databases, uploaded files, query history, and charts
-              for <strong className="text-red-400">{userToDelete}</strong>. This action cannot be
-              undone.
-            </p>
-            <div className="flex gap-2 justify-end">
-              <button
-                onClick={() => setUserToDelete(null)}
-                className="px-3 py-1.5 rounded text-ui-label font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: "var(--color-bg-hover)",
-                  color: "var(--color-text-primary)",
-                  border: "1px solid var(--color-border-default)",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDeleteUser(userToDelete)}
-                className="px-3 py-1.5 rounded text-ui-label font-semibold text-white bg-red-600 hover:bg-red-700 active:scale-95 transition-all cursor-pointer"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

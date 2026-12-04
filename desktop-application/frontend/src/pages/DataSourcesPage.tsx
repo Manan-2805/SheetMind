@@ -20,8 +20,8 @@ import {
 } from "@/api/dataSourcesApi";
 import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { SkeletonTable } from "@/components/skeletons/SkeletonTable";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
 import type { DataSource, DataSourcePreview, ExcelSheet } from "@/types/DataSource";
@@ -33,6 +33,7 @@ interface UploadingFile {
 }
 
 export function DataSourcesPage() {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [sources, setSources] = useState<DataSource[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -43,7 +44,6 @@ export function DataSourcesPage() {
   const [previewSheet, setPreviewSheet] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<DataSourcePreview | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -84,11 +84,12 @@ export function DataSourcesPage() {
 
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (
-      !window.confirm(`Are you sure you want to delete the ${selectedIds.length} selected files?`)
-    ) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: "Delete selected files",
+      description: `Permanently delete ${selectedIds.length} selected file(s) and their imported sheets.`,
+      confirmLabel: "Delete selected files",
+    });
+    if (!confirmed) return;
 
     setIsBulkDeleting(true);
     let successCount = 0;
@@ -240,17 +241,21 @@ export function DataSourcesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (source: DataSource) => {
+    const confirmed = await confirmAction({
+      title: "Delete data source",
+      description: `“${source.original_filename}” and all its imported sheets will be deleted.`,
+      confirmLabel: "Delete file",
+    });
+    if (!confirmed) return;
     try {
-      await deleteDataSource(deleteId);
-      setSources((prev) => prev.filter((s) => s.id !== deleteId));
+      await deleteDataSource(source.id);
+      setSources((prev) => prev.filter((s) => s.id !== source.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== source.id));
       addToast({ type: "success", title: "Deleted" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -681,7 +686,7 @@ export function DataSourcesPage() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setDeleteId(src.id);
+                                void handleDelete(src);
                               }}
                               className="flex items-center gap-1 text-ui-label transition-colors duration-[120ms]"
                               style={{ color: "var(--color-text-tertiary)" }}
@@ -1013,17 +1018,6 @@ export function DataSourcesPage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => !o && setDeleteId(null)}
-        title="Delete data source"
-        description="This will permanently remove the file and all its sheets. This action cannot be undone."
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
     </div>
   );
 }

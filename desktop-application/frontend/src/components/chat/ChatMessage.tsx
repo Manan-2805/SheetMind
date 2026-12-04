@@ -16,6 +16,7 @@ import { TypingIndicator } from "./TypingIndicator";
 interface ChatMessageProps {
   message: ChatMessageType & { versions?: ChatMessageType[] };
   onRegenerate?: () => void;
+  onRetry?: () => void;
   onThumbUp?: () => void;
   onThumbDown?: () => void;
   onViewChart?: () => void;
@@ -24,13 +25,14 @@ interface ChatMessageProps {
   onViewSQL?: () => void;
   onVersionChange?: (delta: number) => void;
   onCopy?: () => void;
-  onEdit?: (id: string, content: string, files: string[]) => void;
+  onEdit?: (id: string, content: string, files: string[]) => Promise<boolean>;
   onDelete?: () => void;
 }
 
 export function ChatMessage({
   message,
   onRegenerate,
+  onRetry,
   onThumbUp,
   onThumbDown,
   onViewChart,
@@ -112,11 +114,10 @@ export function ChatMessage({
     [editContent, files]
   );
 
-  const handleSaveEdit = () => {
-    if (editContent.trim()) {
-      onEdit?.(message.id, editContent, referencedFiles);
+  const handleSaveEdit = async () => {
+    if (editContent.trim() && (await onEdit?.(message.id, editContent, referencedFiles))) {
+      setIsEditing(false);
     }
-    setIsEditing(false);
   };
 
   const handleCancelEdit = () => {
@@ -332,6 +333,11 @@ export function ChatMessage({
               onEdit={() => setIsEditing(true)}
               onDelete={onDelete}
             />
+            {onRetry && (
+              <button type="button" className="desktop-list-action self-end" onClick={onRetry}>
+                Retry
+              </button>
+            )}
           </>
         )}
       </div>
@@ -500,6 +506,11 @@ export function ChatMessage({
           </p>
         )}
 
+        {onRetry && (
+          <button type="button" className="desktop-list-action self-start" onClick={onRetry}>
+            Retry
+          </button>
+        )}
         <ChatMessageActions
           message={message}
           onRegenerate={onRegenerate}

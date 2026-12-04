@@ -33,6 +33,7 @@ export function useExcelEditor() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedChangeId, setSelectedChangeId] = useState<string | null>(null);
+  const [previewFeedback, setPreviewFeedback] = useState<string | null>(null);
   const [workbookVersion, setWorkbookVersion] = useState(0);
   const [history, setHistory] = useState<api.HistoryRecord[]>([]);
   const isLoadingSheet = useRef(false);
@@ -354,7 +355,13 @@ export function useExcelEditor() {
     formattingChanges.current = {};
     setSession((prev) =>
       prev?.fileId === fileId
-        ? { ...prev, sheets: data.sheets, formattingMap: data.formattingMap || {}, isDirty: false }
+        ? {
+            ...prev,
+            sheets: data.sheets,
+            formattingMap: data.formattingMap || {},
+            isDirty: false,
+            changeStack: prev.changeStack.filter((change) => change.status !== "pending"),
+          }
         : prev
     );
     setWorkbookVersion((version) => version + 1);
@@ -362,33 +369,33 @@ export function useExcelEditor() {
 
   const submitMutationPrompt = useCallback(
     async (instruction: string) => {
-      if (!session || !univerRef.current || isLoading || isSaving || isGenerating) return;
+      if (!session || !univerRef.current || isLoading || isSaving || isGenerating) return false;
       if (session.isDirty || univerRef.current.getActiveWorkbook()?.isCellEditing()) {
-        addToast({
-          type: "error",
-          title: "Mutation Failed",
-          description: "Save your manual edits first",
-        });
-        return;
+        setPreviewFeedback("Save your manual edits first.");
+        return false;
       }
 
       setIsGenerating(true);
+      setPreviewFeedback(null);
       try {
         const activeSheet = session.sheets[session.activeSheetIndex];
-        const workbook = univerRef.current.getActiveWorkbook();
-        if (!workbook) throw new Error("No active workbook");
-
-        const { columns: extractedCols, rows: currentRows } = extractRowsFromSnapshot(
-          getSheetSnapshot(workbook, workbook.save(), activeSheet.sheetName)
-        );
+        if (!activeSheet.rows || !activeSheet.columns) {
+          throw new Error("Wait for the worksheet to finish loading.");
+        }
 
         const result = await api.mutateFile({
           fileId: session.fileId,
           sheetName: activeSheet.sheetName,
           userInstruction: instruction,
-          currentRows,
-          columns: extractedCols,
+          currentRows: activeSheet.rows,
+          columns: activeSheet.columns,
         });
+
+        if (result.operations.length === 0) {
+          setSelectedChangeId(null);
+          setPreviewFeedback(result.operationSummary || "Describe the change you want to make.");
+          return false;
+        }
 
         const newChange: PendingChange = {
           changeId: uuidv4(),
@@ -411,24 +418,24 @@ export function useExcelEditor() {
             : null
         );
         setSelectedChangeId(newChange.changeId);
+        return true;
       } catch (error) {
-        addToast({
-          type: "error",
-          title: "Mutation Failed",
-          description: api.describeEditorError(error, "Could not preview the spreadsheet edit."),
-        });
+        setPreviewFeedback(
+          api.describeEditorError(error, "Could not preview the spreadsheet edit.")
+        );
+        return false;
       } finally {
         setIsGenerating(false);
       }
     },
-    [session, extractRowsFromSnapshot, addToast, isLoading, isSaving, isGenerating]
+    [session, isLoading, isSaving, isGenerating]
   );
 
   const acceptChange = useCallback(
     async (changeId: string) => {
       const change = session?.changeStack.find((c) => c.changeId === changeId);
-      if (!change || !session || !univerRef.current || change.operations.length === 0) return;
-      if (session.isDirty) {
+      if (!session || change?.status !== "pending" || isLoading || isSaving || isGenerating) return;
+      if (session.isDirty || univerRef.current?.getActiveWorkbook()?.isCellEditing()) {
         addToast({
           type: "error",
           title: "Apply failed",
@@ -453,17 +460,25 @@ export function useExcelEditor() {
           columns: target.columns || [],
         });
 
-        await reloadWorkbook(session.fileId, session.activeSheetIndex);
         setSession((prev) => {
           if (!prev || prev.fileId !== session.fileId) return prev;
           return {
             ...prev,
-            changeStack: prev.changeStack.map((item) =>
-              item.changeId === changeId
-                ? { ...item, status: "accepted" as const, appliedAt: new Date().toISOString() }
-                : item
-            ),
+            changeStack: prev.changeStack
+              .filter((item) => item.changeId === changeId || item.status !== "pending")
+              .map((item) =>
+                item.changeId === changeId
+                  ? { ...item, status: "accepted" as const, appliedAt: new Date().toISOString() }
+                  : item
+              ),
           };
+        });
+        await reloadWorkbook(session.fileId, session.activeSheetIndex).catch(() => {
+          addToast({
+            type: "error",
+            title: "Grid could not refresh",
+            description: "Your change was saved. Reopen the workbook to see it.",
+          });
         });
         addToast({
           type: "success",
@@ -480,7 +495,7 @@ export function useExcelEditor() {
         setIsLoading(false);
       }
     },
-    [session, addToast, reloadWorkbook]
+    [session, addToast, reloadWorkbook, isLoading, isSaving, isGenerating]
   );
 
   const loadHistory = useCallback(async () => {
@@ -498,7 +513,8 @@ export function useExcelEditor() {
 
   const restoreBackup = useCallback(
     async (historyId: string) => {
-      if (!session || !historyId || session.isDirty) return;
+      if (!session || !historyId || session.isDirty || isLoading || isSaving || isGenerating)
+        return;
       setIsLoading(true);
       try {
         await api.restoreBackup(session.fileId, historyId);
@@ -519,7 +535,7 @@ export function useExcelEditor() {
         setIsLoading(false);
       }
     },
-    [session, addToast, reloadWorkbook]
+    [session, addToast, reloadWorkbook, isLoading, isSaving, isGenerating]
   );
 
   const rejectChange = useCallback((changeId: string) => {
@@ -528,7 +544,9 @@ export function useExcelEditor() {
         ? {
             ...prev,
             changeStack: prev.changeStack.map((c) =>
-              c.changeId === changeId ? { ...c, status: "rejected" as const } : c
+              c.changeId === changeId && c.status === "pending"
+                ? { ...c, status: "rejected" as const }
+                : c
             ),
           }
         : null
@@ -640,6 +658,7 @@ export function useExcelEditor() {
     addColumnRight,
     deleteSelectedColumns,
     isGenerating,
+    previewFeedback,
     submitMutationPrompt,
     acceptChange,
     rejectChange,

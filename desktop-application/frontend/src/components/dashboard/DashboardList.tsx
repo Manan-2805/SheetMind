@@ -1,6 +1,7 @@
 import { Edit2, LayoutTemplate, Plus, Star, Trash2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../../api/dashboardsApi";
 import type { Dashboard } from "../../types/dashboard";
@@ -12,6 +13,7 @@ interface DashboardListProps {
 }
 
 export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, onRedesign }) => {
+  const { confirmAction } = useAppDialog();
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -56,7 +58,13 @@ export const DashboardList: React.FC<DashboardListProps> = ({ onCreate, onView, 
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this dashboard?")) {
+    if (
+      await confirmAction({
+        title: "Delete dashboard",
+        description: "The dashboard and its widgets will be permanently removed.",
+        confirmLabel: "Delete dashboard",
+      })
+    ) {
       try {
         await dashboardsApi.deleteDashboard(id);
         loadDashboards();

@@ -8,9 +8,17 @@ import {
   getArtifacts,
   renameArtifact,
 } from "@/api/artifactsApi";
+import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonArtifactCard } from "@/components/skeletons/SkeletonArtifactCard";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ArtifactExport } from "@/types/Artifact";
 import type { ResultTable } from "@/types/ChatMessage";
@@ -23,10 +31,10 @@ interface ArtifactResult {
 }
 
 export function ArtifactsPage() {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [exports, setExports] = useState<ArtifactExport[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [activeResult, setActiveResult] = useState<ArtifactResult | null>(null);
@@ -82,17 +90,20 @@ export function ArtifactsPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (artifact: ArtifactExport) => {
+    const confirmed = await confirmAction({
+      title: "Delete artifact",
+      description: "The export will be permanently removed from disk.",
+      confirmLabel: "Delete artifact",
+    });
+    if (!confirmed) return;
     try {
-      await deleteArtifact(deleteId);
-      setExports((prev) => prev.filter((a) => a.id !== deleteId));
+      await deleteArtifact(artifact.id);
+      setExports((prev) => prev.filter((a) => a.id !== artifact.id));
       addToast({ type: "success", title: "Deleted", description: "Artifact removed" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -362,7 +373,7 @@ export function ArtifactsPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => setDeleteId(artifact.id)}
+                        onClick={() => void handleDelete(artifact)}
                         className="rounded-lg px-3 py-2 text-body-em"
                         style={{
                           border: "1px solid var(--color-border-default)",
@@ -388,18 +399,6 @@ export function ArtifactsPage() {
         )}
       </div>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteId(null);
-        }}
-        title="Delete artifact"
-        description="This will remove the export file from disk."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
-
       <QueryResultPanel
         open={activeResult !== null}
         onClose={() => setActiveResult(null)}
@@ -420,14 +419,6 @@ export function ArtifactsPage() {
 }
 
 // Separate component for the preview modal to keep the main component clean
-import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 function ArtifactPreviewModal({
   open,

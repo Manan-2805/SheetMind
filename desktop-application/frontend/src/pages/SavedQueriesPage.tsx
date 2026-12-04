@@ -23,7 +23,7 @@ import {
 import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonQueryCard } from "@/components/skeletons/SkeletonQueryCard";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ResultTable } from "@/types/ChatMessage";
 import type { SavedQuery } from "@/types/SavedQuery";
@@ -38,6 +38,7 @@ interface RunResult {
 }
 
 export function SavedQueriesPage() {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [queries, setQueries] = useState<SavedQuery[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -47,7 +48,6 @@ export function SavedQueriesPage() {
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState("");
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [activeResult, setActiveResult] = useState<RunResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -121,17 +121,20 @@ export function SavedQueriesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (query: SavedQuery) => {
+    const confirmed = await confirmAction({
+      title: "Delete saved query",
+      description: "The saved query will be permanently removed.",
+      confirmLabel: "Delete saved query",
+    });
+    if (!confirmed) return;
     try {
-      await deleteSavedQuery(deleteId);
-      setQueries((prev) => prev.filter((q) => q.id !== deleteId));
+      await deleteSavedQuery(query.id);
+      setQueries((prev) => prev.filter((q) => q.id !== query.id));
       addToast({ type: "success", title: "Deleted", description: "Saved query removed" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -402,7 +405,7 @@ export function SavedQueriesPage() {
                             </button>
                           )}
                           <button
-                            onClick={() => setDeleteId(query.id)}
+                            onClick={() => void handleDelete(query)}
                             className="desktop-list-action"
                             style={{ color: "var(--color-text-tertiary)" }}
                           >
@@ -607,18 +610,6 @@ export function SavedQueriesPage() {
           </div>
         )}
       </div>
-
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteId(null);
-        }}
-        title="Delete saved query"
-        description="This will permanently remove the saved query."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
 
       <QueryResultPanel
         open={chartModalOpen}

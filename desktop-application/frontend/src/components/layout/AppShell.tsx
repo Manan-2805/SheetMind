@@ -67,6 +67,7 @@ export function AppShell() {
     followups,
     sqlRetryStatus,
     sendError,
+    retrySend,
   } = useChat();
 
   // Sync route param with chat session
@@ -201,6 +202,7 @@ export function AppShell() {
                     sourceSheetIds={sourceSheetIds}
                     onUpdateSources={updateChatSources}
                     sendError={sendError}
+                    onRetrySend={retrySend}
                     sendChatMessage={handleChatSent}
                     loadSessions={loadSessions}
                     activeSessionId={activeSessionId}
@@ -228,6 +230,7 @@ export function AppShell() {
                     sourceSheetIds={sourceSheetIds}
                     onUpdateSources={updateChatSources}
                     sendError={sendError}
+                    onRetrySend={retrySend}
                     sendChatMessage={handleChatSent}
                     loadSessions={loadSessions}
                     activeSessionId={null}

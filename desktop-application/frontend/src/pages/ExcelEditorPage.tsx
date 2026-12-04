@@ -6,6 +6,7 @@ import { EditorAIPanel } from "@/components/editor/EditorAIPanel";
 import { EditorFileSelector } from "@/components/editor/EditorFileSelector";
 import { EditorGrid } from "@/components/editor/EditorGrid";
 import { EditorToolbar } from "@/components/editor/EditorToolbar";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useExcelEditor } from "@/hooks/useExcelEditor";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
@@ -25,6 +26,7 @@ function EditorWorkspace({
   fileId,
   onViewChange,
 }: ExcelEditorPageProps & { fileId: string | null }) {
+  const { confirmAction } = useAppDialog();
   const {
     availableFiles,
     loadAvailableFiles,
@@ -45,6 +47,7 @@ function EditorWorkspace({
     addColumnRight,
     deleteSelectedColumns,
     isGenerating,
+    previewFeedback,
     submitMutationPrompt,
     acceptChange,
     rejectChange,
@@ -81,6 +84,17 @@ function EditorWorkspace({
   }
 
   const activeSheet = session.sheets[activeSheetIndex];
+
+  const confirmStructureChange = async (axis: "rows" | "columns", apply: () => void) => {
+    if (
+      await confirmAction({
+        title: `Delete selected ${axis}`,
+        description: `Remove the selected ${axis} from “${activeSheet.sheetName}”. The workbook changes when you save it.`,
+        confirmLabel: `Delete ${axis}`,
+      })
+    )
+      apply();
+  };
 
   return (
     <div className="flex h-full flex-col animate-in fade-in duration-300">
@@ -142,9 +156,17 @@ function EditorWorkspace({
               </select>
               <button
                 type="button"
-                onClick={() => void restoreBackup(historyId)}
+                onClick={async () => {
+                  const confirmed = await confirmAction({
+                    title: "Restore workbook revision",
+                    description:
+                      "This replaces the current workbook contents with the selected revision.",
+                    confirmLabel: "Restore revision",
+                  });
+                  if (confirmed) await restoreBackup(historyId);
+                }}
                 className="desktop-list-action"
-                disabled={!historyId || session.isDirty || isLoading}
+                disabled={!historyId || session.isDirty || isLoading || isSaving || isGenerating}
               >
                 Restore
               </button>
@@ -189,9 +211,9 @@ function EditorWorkspace({
       {/* Editor Toolbar */}
       <EditorToolbar
         onAddRow={addRowBelow}
-        onDeleteRow={deleteSelectedRows}
+        onDeleteRow={() => void confirmStructureChange("rows", deleteSelectedRows)}
         onAddCol={addColumnRight}
-        onDeleteCol={deleteSelectedColumns}
+        onDeleteCol={() => void confirmStructureChange("columns", deleteSelectedColumns)}
         onFreeze={setFrozen}
       />
 
@@ -238,6 +260,7 @@ function EditorWorkspace({
             onRejectChange={rejectChange}
             onSubmitPrompt={submitMutationPrompt}
             isGenerating={isGenerating}
+            previewFeedback={previewFeedback}
             disabled={isSaving || isLoading}
             activeSheetName={activeSheet.sheetName}
           />
