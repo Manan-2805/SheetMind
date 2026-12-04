@@ -14,14 +14,19 @@ export PREVIEW_PORT
 export SHEETMIND_BUILD_VERSION = $(VERSION)
 
 ifeq ($(OS),Windows_NT)
-PACKAGE_COMMAND = $(POWERSHELL) -NoProfile -ExecutionPolicy RemoteSigned -File build-windows.ps1 -Version "$(VERSION)"
+PACKAGE_PLATFORM := windows
 else ifeq ($(shell uname -s),Darwin)
-PACKAGE_COMMAND = bash build-macos.sh "$$SHEETMIND_BUILD_VERSION"
+PACKAGE_PLATFORM := macos
 else ifeq ($(shell uname -s),Linux)
-PACKAGE_COMMAND = bash build-linux.sh "$$SHEETMIND_BUILD_VERSION"
+PACKAGE_PLATFORM := linux
 endif
 
-.PHONY: help setup setup-backend setup-frontend setup-electron dev api ui electron test test-data lint format-check typecheck pylint doctor check build package preview preview-logs preview-stop
+PACKAGE_COMMAND_linux = bash build-linux.sh "$$SHEETMIND_BUILD_VERSION"
+PACKAGE_COMMAND_macos = bash build-macos.sh "$$SHEETMIND_BUILD_VERSION"
+PACKAGE_COMMAND_windows = $(POWERSHELL) -NoProfile -ExecutionPolicy RemoteSigned -File build-windows.ps1
+PACKAGE_TARGETS := build-linux build-macos build-windows
+
+.PHONY: help setup setup-backend setup-frontend setup-electron dev api ui electron test test-data lint format-check typecheck pylint doctor check build package preview preview-logs preview-stop $(PACKAGE_TARGETS)
 
 help:
 	@printf '%s\n' \
@@ -37,7 +42,8 @@ help:
 		'  lint / format-check / typecheck / check' \
 		'  pylint / doctor           Run additional backend or React diagnostics' \
 		'  build                     Build the frontend into frontend/dist' \
-		'  package [VERSION=1.0.0]   Build the native installer into electron/dist'
+		'  package [VERSION=1.0.0]   Build the native installer into electron/dist' \
+		'  build-linux / build-macos / build-windows  Build on the corresponding host OS'
 
 setup: setup-backend setup-frontend setup-electron
 
@@ -101,9 +107,12 @@ check: test lint format-check typecheck
 build:
 	$(NPM) --prefix frontend run build
 
-package:
-ifdef PACKAGE_COMMAND
-	$(PACKAGE_COMMAND)
+ifdef PACKAGE_PLATFORM
+package: build-$(PACKAGE_PLATFORM)
 else
+package:
 	$(error Native packaging is available on Linux, macOS, and Windows.)
 endif
+
+$(PACKAGE_TARGETS): build-%:
+	$(if $(filter $(PACKAGE_PLATFORM),$*),$(PACKAGE_COMMAND_$*),$(error Run $@ on a native $* host.))

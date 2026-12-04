@@ -2,7 +2,7 @@
 # SheetMind Desktop Application Builder for macOS
 # Usage: ./build-macos.sh [version] [--clean]
 
-set -e
+set -euo pipefail
 
 VERSION=${1:-"1.0.0"}
 CLEAN=false
@@ -67,6 +67,7 @@ echo "Frontend build completed."
 # Step 3: Compile Backend with Nuitka
 echo -e "\n[3/5] Compiling Backend with Nuitka..."
 cd "$ROOT/backend"
+export UV_PROJECT_ENVIRONMENT="$BACKEND_BUILD_DIR/.venv"
 
 # Execute Nuitka Compile with heavy optimizations
 echo "Compiling backend to native executable..."
@@ -95,12 +96,12 @@ NUITKA_PACKAGES=(
 
 NUITKA_ARGS=(
     "--standalone"
-    "--onefile"
-    "--jobs=8"
+    "--jobs=${SHEETMIND_BUILD_JOBS:-3}"
     "--lto=no"
     "--no-progressbar"
     "--output-dir=$BACKEND_BUILD_DIR"
     "--output-filename=sheetmind-backend"
+    "--nofollow-import-to=*.tests,*.tests.*"
 )
 
 for pkg in "${NUITKA_PACKAGES[@]}"; do
@@ -109,6 +110,10 @@ done
 
 NUITKA_ARGS+=("--include-package-data=uvicorn")
 
+for pkg in anyio fastapi httpx matplotlib numpy openai openpyxl pandas seaborn starlette; do
+    NUITKA_ARGS+=("--noinclude-custom-mode=$pkg:bytecode")
+done
+
 if [ "$CLEAN" = true ]; then
     echo "Clean build: Nuitka will remove intermediate output directory upon completion."
     NUITKA_ARGS+=("--remove-output")
@@ -116,7 +121,8 @@ else
     echo "Incremental build: Nuitka will preserve intermediate output directory (main.build/) for caching."
 fi
 
-uv run --locked --with nuitka --with ordered-set --with zstandard python -B -m nuitka "${NUITKA_ARGS[@]}" main.py
+uv run --locked --python 3.11 --no-dev --with nuitka --with ordered-set --with zstandard python -B -m nuitka "${NUITKA_ARGS[@]}" main.py
+test -x "$BACKEND_BUILD_DIR/main.dist/sheetmind-backend"
 
 echo "Backend compilation completed successfully."
 
@@ -129,8 +135,8 @@ npm ci
 
 echo "Building final desktop installer..."
 # Bypass code signing on macOS CI runner
-export CSC_IDENTITY_AUTO_DISCOVERY=false
-npm run dist -- --mac -c.extraMetadata.version="$VERSION"
+export CSC_IDENTITY_AUTO_DISCOVERY="${CSC_IDENTITY_AUTO_DISCOVERY:-false}"
+npm run dist -- --mac --publish never -c.extraMetadata.version="$VERSION"
 
 echo "Electron packaging completed."
 

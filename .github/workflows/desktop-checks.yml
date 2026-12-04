@@ -1,11 +1,10 @@
-name: Desktop checks
+name: Repository checks
 
 on:
   pull_request:
-    paths:
-      - 'desktop-application/**'
-      - 'Makefile'
-      - '.github/workflows/desktop-checks.yml'
+  push:
+    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -31,17 +30,31 @@ jobs:
           python-version: '3.11'
       - uses: astral-sh/setup-uv@v5
       - run: make desktop-setup-backend desktop-setup-frontend
-      - name: Backend tests and Ruff
-        working-directory: desktop-application/backend
+      - name: Use isolated desktop data
         run: |
-          export SHEETMIND_DATA_DIR="$RUNNER_TEMP/sheetmind-data"
-          export MPLCONFIGDIR="$RUNNER_TEMP/sheetmind-matplotlib"
-          uv run --locked --no-sync python -B -m unittest discover -s tests -v
-          uv run --locked --no-sync ruff check .
-          uv run --locked --no-sync ruff format --check .
-          uv run --locked --no-sync ruff check --config pyproject.toml ../scripts/smoke_preview.py
-      - run: make desktop-typecheck desktop-build
+          echo "SHEETMIND_DATA_DIR=$RUNNER_TEMP/sheetmind-data" >> "$GITHUB_ENV"
+          echo "MPLCONFIGDIR=$RUNNER_TEMP/sheetmind-matplotlib" >> "$GITHUB_ENV"
+      - run: make desktop-check desktop-build
+      - name: Lint the preview smoke test
+        working-directory: desktop-application/backend
+        run: uv run --locked --no-sync ruff check --config pyproject.toml ../scripts/smoke_preview.py
       - run: make desktop-preview
       - name: Verify Docker preview
         working-directory: desktop-application
         run: docker compose -p sheetmind-desktop-preview -f compose.preview.yml exec -T preview python -B - < scripts/smoke_preview.py
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-application/frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v5
+      - run: make web-setup-local web-check web-build-ui

@@ -9,31 +9,31 @@
         "dist": "electron-builder"
     },
     "devDependencies": {
-        "electron": "^30.0.0",
-        "electron-builder": "^24.13.3",
+        "electron": "45.6.1",
+        "electron-builder": "26.18.0",
         "electron-devtools-installer": "^4.0.0"
     },
     "build": {
         "appId": "com.sheetmind.app",
         "productName": "SheetMind",
+        "toolsets": {
+            "appimage": "1.0.3"
+        },
         "win": {
             "target": "nsis",
             "artifactName": "SheetMind-${version}-windows-${arch}-setup.${ext}",
-            "icon": "assets/icon.ico",
-            "extraResources": [
-                {
-                    "from": "../build/backend/main.dist",
-                    "to": "backend"
-                }
-            ]
+            "icon": "assets/icon.ico"
         },
         "mac": {
             "target": "dmg",
+            "artifactName": "SheetMind-${version}-macos-${arch}.${ext}",
             "icon": "assets/icon.icns"
         },
         "linux": {
             "target": "AppImage",
             "artifactName": "SheetMind-${version}-linux-${arch}.${ext}",
+            "category": "Office",
+            "electronLanguages": ["en-US"],
             "icon": "assets/icon.png"
         },
         "nsis": {
@@ -47,9 +47,8 @@
         },
         "extraResources": [
             {
-                "from": "../build/backend",
-                "to": "backend",
-                "filter": ["sheetmind-backend"]
+                "from": "../build/backend/main.dist",
+                "to": "backend"
             },
             {
                 "from": "../build/frontend",

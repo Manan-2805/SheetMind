@@ -2,7 +2,7 @@
 # Usage: .\build-windows.ps1 [-Version "1.0.0"]
 
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = $(if ($env:SHEETMIND_BUILD_VERSION) { $env:SHEETMIND_BUILD_VERSION } else { "1.0.0" }),
     [switch]$Clean = $false
 )
 
@@ -102,6 +102,7 @@ Write-Host "Frontend build completed." -ForegroundColor Green
 # Step 3: Compile Backend with Nuitka
 Write-Host "`n[3/5] Compiling Backend with Nuitka..." -ForegroundColor Yellow
 Set-Location "$ROOT\backend"
+$env:UV_PROJECT_ENVIRONMENT = "$BackendBuildDir\.venv"
 
 $BuildJobs = if ($env:SHEETMIND_BUILD_JOBS) { $env:SHEETMIND_BUILD_JOBS } else { "4" }
 $env:MPLBACKEND = "Agg"
@@ -136,6 +137,7 @@ $nuitkaArgs = @(
     "--disable-cache=bytecode",
     "--output-dir=$BackendBuildDir",
     "--output-filename=sheetmind-backend.exe"
+    "--nofollow-import-to=*.tests,*.tests.*"
 )
 
 foreach ($pkg in $nuitkaPackages) {
@@ -160,7 +162,7 @@ if ($Clean) {
 
 $nuitkaArgs += "main.py"
 
-uv run --locked --with nuitka --with ordered-set --with zstandard python -B -m nuitka @nuitkaArgs
+uv run --locked --python 3.11 --no-dev --with nuitka --with ordered-set --with zstandard python -B -m nuitka @nuitkaArgs
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Nuitka backend compilation failed with exit code $LASTEXITCODE"
@@ -186,7 +188,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Building final desktop installer..." -ForegroundColor DarkGray
 # Use standard electron-builder to build for host OS (Windows installer)
-npm run dist -- --win --publish never "-c.extraMetadata.version=$Version" "-c.electronDist=$ROOT\electron\node_modules\electron\dist"
+npm run dist -- --win --publish never "-c.extraMetadata.version=$Version"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Electron packaging completed." -ForegroundColor Green

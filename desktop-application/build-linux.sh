@@ -2,7 +2,7 @@
 # SheetMind Desktop Application Builder for Linux
 # Usage: ./build-linux.sh [version] [--clean]
 
-set -e
+set -euo pipefail
 
 VERSION=${1:-"1.0.0"}
 CLEAN=false
@@ -67,6 +67,7 @@ echo "Frontend build completed."
 # Step 3: Compile Backend with Nuitka
 echo -e "\n[3/5] Compiling Backend with Nuitka..."
 cd "$ROOT/backend"
+export UV_PROJECT_ENVIRONMENT="$BACKEND_BUILD_DIR/.venv"
 
 # Execute Nuitka Compile with heavy optimizations
 echo "Compiling backend to native executable..."
@@ -95,13 +96,13 @@ NUITKA_PACKAGES=(
 
 NUITKA_ARGS=(
     "--standalone"
-    "--onefile"
     "--jobs=${SHEETMIND_BUILD_JOBS:-4}"
     "--lto=no"
     "--no-progressbar"
     "--disable-cache=bytecode"
     "--output-dir=$BACKEND_BUILD_DIR"
     "--output-filename=sheetmind-backend"
+    "--nofollow-import-to=*.tests,*.tests.*"
 )
 
 for pkg in "${NUITKA_PACKAGES[@]}"; do
@@ -122,7 +123,8 @@ else
     echo "Incremental build: Nuitka will preserve intermediate output directory (main.build/) for caching."
 fi
 
-uv run --locked --with nuitka --with ordered-set --with zstandard python -B -m nuitka "${NUITKA_ARGS[@]}" main.py
+uv run --locked --python 3.11 --no-dev --with nuitka --with ordered-set --with zstandard python -B -m nuitka "${NUITKA_ARGS[@]}" main.py
+test -x "$BACKEND_BUILD_DIR/main.dist/sheetmind-backend"
 
 echo "Backend compilation completed successfully."
 
@@ -134,8 +136,7 @@ echo "Running npm ci for Electron..."
 npm ci
 
 echo "Building final desktop installer..."
-npm run dist -- --linux --publish never -c.extraMetadata.version="$VERSION" \
-    -c.electronDist="$ROOT/electron/node_modules/electron/dist"
+npm run dist -- --linux --publish never -c.extraMetadata.version="$VERSION"
 
 echo "Electron packaging completed."
 
