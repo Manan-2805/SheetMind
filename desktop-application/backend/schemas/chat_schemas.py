@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ResultColumn(BaseModel):
@@ -65,6 +65,7 @@ class ChatMessageResponse(BaseModel):
     followups: list[str] | None = None
     confidence_score: int | None = None
     is_typing: bool | None = None
+    is_error: bool = False
     chart_url: str | None = None
 
 
@@ -74,6 +75,7 @@ class SendMessageRequest(BaseModel):
     content: str
     referenced_files: list[str] = []
     parent_user_message_id: str | None = None
+    user_message_id: str | None = Field(default=None, pattern=r"^msg-[0-9a-f]{32}-u$")
 
 
 class ChatSessionCreate(BaseModel):

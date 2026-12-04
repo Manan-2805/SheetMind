@@ -78,6 +78,13 @@ def get_sessions() -> list[ChatSessionResponse]:
     return sessions
 
 
+_SQL_FORMAT_ERROR = "I had trouble formatting my response. Please try rephrasing your question."
+
+
+def _is_error_response(content: str) -> bool:
+    return content.startswith("SQL Error:") or content == _SQL_FORMAT_ERROR
+
+
 def get_messages(session_id: str) -> list[ChatMessageResponse]:
     """Execute the get_messages operation."""
     conn = get_connection()
@@ -88,7 +95,7 @@ def get_messages(session_id: str) -> list[ChatMessageResponse]:
              token_count_output, confidence_score, result_row_count,
              parent_user_message_id, feedback, feedback_reason, result_data_json, version,
              sql_gen_ms, summary_gen_ms, total_ms, model_name,
-             followups_json
+             followups_json, referenced_files_json, chart_url
         FROM chat_messages
         WHERE session_id = ?
         ORDER BY created_at ASC
@@ -129,6 +136,9 @@ def get_messages(session_id: str) -> list[ChatMessageResponse]:
                 total_ms=row[19],
                 model_name=row[20],
                 followups=json.loads(row[21]) if row[21] else None,
+                referenced_files=json.loads(row[22]) if row[22] else None,
+                chart_url=row[23],
+                is_error=row[2] == "assistant" and _is_error_response(row[3]),
             )
         )
     return messages
@@ -704,7 +714,7 @@ async def generate_sql(messages: list[dict]) -> dict[str, Any]:
 
     fallback_res = {
         "sql": "",
-        "message": "I had trouble formatting my response. Please try rephrasing your question.",
+        "message": _SQL_FORMAT_ERROR,
         "confidence": 1,
         "model": "fallback",
         "input_tokens": 0,
@@ -1209,26 +1219,48 @@ async def create_message(
     content: str,
     referenced_files: list[str],
     parent_user_message_id: str | None = None,
+    user_message_id: str | None = None,
 ) -> ChatMessageResponse:
-    """Execute the create_message operation."""
+    """Save a question once and recover its answer if a request is retried."""
     now = _now()
     conn = await asyncio.to_thread(get_connection)
-    user_msg_id = f"msg-{uuid.uuid4().hex[:8]}-u"
+    user_msg_id = user_message_id or f"msg-{uuid.uuid4().hex[:8]}-u"
 
-    # Insert user message
-    await asyncio.to_thread(
-        conn.execute,
-        "INSERT INTO chat_messages (id, session_id, role, content, created_at, parent_user_message_id, referenced_files_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    inserted = await asyncio.to_thread(
+        _fetch_one,
+        conn,
+        """
+        INSERT INTO chat_messages (
+            id, session_id, role, content, created_at, parent_user_message_id, referenced_files_json
+        ) VALUES (?, ?, 'user', ?, ?, ?, ?)
+        ON CONFLICT (id) DO NOTHING RETURNING id
+        """,
         [
             user_msg_id,
             session_id,
-            "user",
             content,
             now,
             parent_user_message_id,
             json.dumps(referenced_files),
         ],
     )
+    if inserted is None:
+        messages = await asyncio.to_thread(get_messages, session_id)
+        original = next((m for m in messages if m.id == user_msg_id and m.role == "user"), None)
+        if (
+            original is None
+            or original.content != content
+            or original.referenced_files != referenced_files
+        ):
+            raise ValueError("This retry does not match the original message.")
+        for response in reversed(messages):
+            if (
+                response.role == "assistant"
+                and response.parent_user_message_id == user_msg_id
+                and not response.is_error
+            ):
+                return response
+        return await regenerate_response(session_id, content, referenced_files, user_msg_id)
 
     settings = await asyncio.to_thread(get_settings)
     turns = await asyncio.to_thread(
@@ -1468,6 +1500,7 @@ async def create_message(
         session_id=session_id,
         role="assistant",
         content=nl_summary,
+        is_error=_is_error_response(nl_summary),
         created_at=now2,
         sql_generated=sql,
         sql_execution_ms=sql_exec_ms,
@@ -1672,6 +1705,7 @@ async def regenerate_response(
         session_id=session_id,
         role="assistant",
         content=nl_summary,
+        is_error=_is_error_response(nl_summary),
         created_at=now2,
         sql_generated=sql,
         sql_execution_ms=sql_exec_ms,
@@ -1707,20 +1741,33 @@ def delete_message_branch(session_id: str, message_id: str) -> None:
     conn.execute("UPDATE chat_sessions SET updated_at = ? WHERE id = ?", [_now(), session_id])
 
 
+def _apply_question_edit(
+    session_id: str, message_id: str, content: str, referenced_files: list[str]
+) -> None:
+    with get_connection() as conn:
+        conn.begin()
+        row = conn.execute(
+            "SELECT created_at FROM chat_messages WHERE session_id = ? AND id = ? AND role = 'user'",
+            [session_id, message_id],
+        ).fetchone()
+        if row is None:
+            raise ValueError("Message not found")
+        conn.execute(
+            "DELETE FROM chat_messages WHERE session_id = ? AND created_at >= ? AND id <> ?",
+            [session_id, row[0], message_id],
+        )
+        conn.execute(
+            "UPDATE chat_messages SET content = ?, referenced_files_json = ? WHERE id = ?",
+            [content, json.dumps(referenced_files), message_id],
+        )
+        conn.commit()
+
+
 async def edit_user_message(
     session_id: str, message_id: str, new_content: str, referenced_files: list[str]
 ) -> ChatMessageResponse:
-    """Edits a user message by deleting it and all subsequent messages, then re-sending."""
-    conn = await asyncio.to_thread(get_connection)
-    row = await asyncio.to_thread(
-        _fetch_one, conn, "SELECT created_at FROM chat_messages WHERE id = ?", [message_id]
-    )
-    if not row:
-        raise ValueError("Message not found")
-    target_time = row[0]
+    """Replace a question's content while keeping its ID available for a retry."""
     await asyncio.to_thread(
-        conn.execute,
-        "DELETE FROM chat_messages WHERE session_id = ? AND created_at >= ?",
-        [session_id, target_time],
+        _apply_question_edit, session_id, message_id, new_content, referenced_files
     )
-    return await create_message(session_id, new_content, referenced_files)
+    return await regenerate_response(session_id, new_content, referenced_files, message_id)

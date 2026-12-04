@@ -148,15 +148,19 @@ async def create_message(
             status_code=400,
             detail="Message content cannot exceed 2000 characters.",
         )
-    return await _until_disconnect(
-        request,
-        chat_models.create_message(
-            session_id=session_id,
-            content=body.content,
-            referenced_files=body.referenced_files,
-            parent_user_message_id=body.parent_user_message_id,
-        ),
-    )
+    try:
+        return await _until_disconnect(
+            request,
+            chat_models.create_message(
+                session_id=session_id,
+                content=body.content,
+                referenced_files=body.referenced_files,
+                parent_user_message_id=body.parent_user_message_id,
+                user_message_id=body.user_message_id,
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/sessions/{session_id}", response_model=ChatSessionResponse)
