@@ -13,7 +13,7 @@ on:
         description: Installers to build
         type: choice
         default: all
-        options: [all, linux, windows, macos]
+        options: [all, linux, windows, macos-arm64, macos-x64]
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
             [
               {"os":"ubuntu-22.04","platform":"linux","arch":"x64","extension":"AppImage"},
               {"os":"windows-2025","platform":"windows","arch":"x64","extension":"exe"},
-              {"os":"macos-15","platform":"macos","arch":"arm64","extension":"dmg"},
+              {"os":"macos-26","platform":"macos","arch":"arm64","extension":"dmg"},
               {"os":"macos-15-intel","platform":"macos","arch":"x64","extension":"dmg"}
             ]
         run: |
@@ -54,7 +54,9 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" '
-            {include: map(select($platform == "all" or .platform == $platform))}
+            {include: map(select(
+              $platform == "all" or .platform == $platform or (.platform + "-" + .arch) == $platform
+            ))}
             | select(.include | length > 0)
           ' <<< "$TARGETS")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"

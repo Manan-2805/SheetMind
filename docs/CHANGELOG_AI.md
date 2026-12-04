@@ -88,3 +88,4 @@
 - Correct desktop Biome diagnostics across form controls, keyboard interaction, and types. Render chat Markdown as React text and elements, preserve hash routing in packaged file URLs, and use the grid library's typed legacy entry point for the existing dashboard layout props.
 - Respect the operating system's reduced-motion preference in web animations and the landing page card stack.
 - Allow the Windows Actions runner to fetch Nuitka's DLL scanner without a prompt. Support individual platforms in manual packaging runs so a fix can be verified independently.
+- Use the macOS 26 ARM runner and allow an individual macOS architecture to be retried after a runner cancellation.
