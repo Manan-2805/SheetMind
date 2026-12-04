@@ -102,3 +102,24 @@ class ChatSessionUpdate(BaseModel):
 
     title: str | None = None
     is_favorite: bool | None = None
+
+
+class ChatSuggestionsRequest(BaseModel):
+    """Request questions for a set of imported sheets."""
+
+    sheet_ids: list[str] | None = Field(default=None, max_length=500)
+    refresh: bool = False
+
+
+class ChatSuggestion(BaseModel):
+    """A question grounded in the selected worksheets."""
+
+    text: str = Field(min_length=5, max_length=220)
+    sheet_ids: list[str] = Field(min_length=1, max_length=8)
+
+
+class ChatSuggestionsResponse(BaseModel):
+    """The current pool and whether it can be refreshed in the background."""
+
+    suggestions: list[ChatSuggestion]
+    needs_refresh: bool = False

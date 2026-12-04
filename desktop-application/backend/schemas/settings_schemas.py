@@ -38,6 +38,17 @@ def normalize_provider_url(value: str) -> str:
 ProviderURL = Annotated[str, AfterValidator(normalize_provider_url)]
 
 
+def normalize_ollama_url(value: str) -> str:
+    """Validate a local or LAN Ollama base URL."""
+    value = value.strip().rstrip("/")
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.port == 0:
+        raise ValueError("Enter a valid Ollama HTTP or HTTPS URL.")
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("Enter an Ollama URL without credentials, a query, or a fragment.")
+    return value
+
+
 class OpenAISettingsSchema(BaseModel):
     """Schema or class representation for OpenAISettingsSchema."""
 
@@ -71,6 +82,7 @@ class ProviderFields(BaseModel):
     model: str = Field(max_length=200)
     api_key: str = ""
     max_input_tokens: int = Field(ge=1)
+    context_window: int | None = Field(default=None, ge=1)
 
 
 class ProviderProfileDraft(ProviderFields):
@@ -85,15 +97,12 @@ class ProviderProfileDraft(ProviderFields):
         self.url = self.url.strip().rstrip("/")
         if not self.name or not self.model:
             raise ValueError("Enter a provider name and model.")
+        if self.context_window is not None and self.max_input_tokens >= self.context_window:
+            raise ValueError("Leave room in the context window for the model's answer.")
         if self.provider == "openai":
             self.url = normalize_provider_url(self.url)
         else:
-            parts = urlsplit(self.url)
-            has_credentials = parts.username is not None or parts.password is not None
-            if parts.scheme not in ("http", "https") or not parts.hostname or parts.port == 0:
-                raise ValueError("Enter a valid Ollama HTTP or HTTPS URL.")
-            if has_credentials or parts.query or parts.fragment:
-                raise ValueError("Enter an Ollama HTTP or HTTPS URL without credentials.")
+            self.url = normalize_ollama_url(self.url)
             self.api_key = ""
         return self
 
@@ -114,7 +123,7 @@ class PublicProviderProfile(ProviderProfile):
 class SettingsResponse(BaseModel):
     """Schema or class representation for SettingsResponse."""
 
-    theme: str = "dark"
+    theme: Literal["dark", "light", "system"] = "system"
     llm_provider: str = "openai"
     openai: OpenAISettingsSchema = OpenAISettingsSchema()
     ollama: OllamaSettingsSchema = OllamaSettingsSchema()
@@ -126,6 +135,7 @@ class SettingsResponse(BaseModel):
     auto_chart_display: bool = False
     provider_profiles: list[ProviderProfile] = Field(default_factory=list)
     active_provider_id: str | None = None
+    allow_hosted_suggestions: bool = False
 
 
 class PublicSettingsResponse(SettingsResponse):
@@ -176,6 +186,7 @@ class UpdateSettingsRequest(BaseModel):
     auto_sql_retry: bool | None = None
     auto_sql_retry_max: int | None = Field(default=None, ge=0)
     auto_chart_display: bool | None = None
+    allow_hosted_suggestions: bool | None = None
 
 
 class TestLLMRequest(BaseModel):

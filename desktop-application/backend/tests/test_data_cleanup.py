@@ -79,7 +79,8 @@ class DesktopCleanupTests(IsolatedAsyncioTestCase):
     def add_chat_chart(self, session_id: str) -> Path:
         """Create a chat session with a referenced chart file."""
         self.conn.execute(
-            "INSERT INTO chat_sessions VALUES (?, 'Synthetic', current_timestamp, current_timestamp, false)",
+            "INSERT INTO chat_sessions (id, title, created_at, updated_at) "
+            "VALUES (?, 'Synthetic', current_timestamp, current_timestamp)",
             [session_id],
         )
         chart = get_charts_dir() / f"{session_id}.png"

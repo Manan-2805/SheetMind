@@ -10,6 +10,28 @@ interface ApiError {
   message: string;
 }
 
+export interface ChatSuggestion {
+  text: string;
+  sheet_ids: string[];
+}
+
+export async function getChatSuggestions(
+  sheetIds: string[],
+  refresh: boolean,
+  signal: AbortSignal
+) {
+  try {
+    const response = await client.post<{ suggestions: ChatSuggestion[]; needs_refresh: boolean }>(
+      "/chat/suggestions",
+      { sheet_ids: sheetIds, refresh },
+      { signal }
+    );
+    return response.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
 function handleError(error: unknown): never {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? 0;

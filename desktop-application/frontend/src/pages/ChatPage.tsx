@@ -30,6 +30,7 @@ interface ChatPageProps {
   loadSessions: () => Promise<void>;
   startNewChat: () => void | Promise<unknown>;
   activeSessionId: string | null;
+  sessionTitle?: string;
   onUpdateMessage?: (msg: ChatMessageType) => void;
   onDeleteMessage?: (id: string) => void;
   onEditMessage?: (id: string, content: string, files: string[]) => void;
@@ -57,6 +58,7 @@ export function ChatPage({
   onUpdateSources,
   loadSessions,
   activeSessionId,
+  sessionTitle,
   onUpdateMessage,
   onDeleteMessage,
   onEditMessage,
@@ -461,6 +463,11 @@ export function ChatPage({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      {sessionTitle && (
+        <header className="shrink-0 border-b border-border-subtle px-6 py-2">
+          <h1 className="truncate text-body-em text-primary">{sessionTitle}</h1>
+        </header>
+      )}
       <div className="flex flex-1 flex-col overflow-hidden">
         {isLoadingMessages ? (
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin">
@@ -469,7 +476,11 @@ export function ChatPage({
             <SkeletonChatMessage />
           </div>
         ) : isEmpty ? (
-          <ChatEmptyState onSuggestion={handleSuggestion} />
+          <ChatEmptyState
+            onSuggestion={handleSuggestion}
+            sheetIds={selectedSheets}
+            isComposing={Boolean(inputValue)}
+          />
         ) : (
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin">
             <div className="mx-auto max-w-3xl">

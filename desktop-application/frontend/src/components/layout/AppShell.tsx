@@ -50,6 +50,7 @@ export function AppShell() {
 
   const {
     activeSessionId,
+    sessions,
     messages,
     isLoadingMessages,
     isSending,
@@ -206,6 +207,7 @@ export function AppShell() {
                     sendChatMessage={handleChatSent}
                     loadSessions={loadSessions}
                     activeSessionId={activeSessionId}
+                    sessionTitle={sessions.find((session) => session.id === activeSessionId)?.title}
                     startNewChat={startNewChat}
                     onUpdateMessage={handleUpdateMessage}
                     onDeleteMessage={deleteMessageBranch}

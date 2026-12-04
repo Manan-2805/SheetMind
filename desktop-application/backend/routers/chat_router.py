@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Coroutine
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -16,16 +16,20 @@ from schemas.chat_schemas import (
     ChatSessionResponse,
     ChatSessionUpdate,
     ChatSourcesUpdate,
+    ChatSuggestionsRequest,
+    ChatSuggestionsResponse,
     ResultTable,
     SavedChatSources,
     SendMessageRequest,
 )
 from services import chart_service
+from services.chat_suggestions import get_suggestions, prioritize_chat
 from services.llm_client import ProviderRequestError
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 CHAT_TIMEOUT_SECONDS = 85
+T = TypeVar("T")
 
 
 async def _wait_for_disconnect(request: Request) -> None:
@@ -36,6 +40,11 @@ async def _wait_for_disconnect(request: Request) -> None:
 async def _until_disconnect(
     request: Request, generation: Coroutine[Any, Any, ChatMessageResponse]
 ) -> ChatMessageResponse | Response:
+    with prioritize_chat():
+        return await _wait_for_work(request, generation)
+
+
+async def _wait_for_work(request: Request, generation: Coroutine[Any, Any, T]) -> T | Response:
     work = asyncio.create_task(generation)
     disconnect = asyncio.create_task(_wait_for_disconnect(request))
     try:
@@ -56,6 +65,12 @@ async def _until_disconnect(
             if not task.done():
                 task.cancel()
         await asyncio.gather(work, disconnect, return_exceptions=True)
+
+
+@router.post("/suggestions", response_model=ChatSuggestionsResponse)
+async def chat_suggestions(body: ChatSuggestionsRequest, request: Request):
+    """Get source-specific starters, optionally refreshing the model-generated pool."""
+    return await _wait_for_work(request, get_suggestions(body.sheet_ids, body.refresh))
 
 
 class ChartGenerateRequest(BaseModel):

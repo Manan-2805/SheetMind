@@ -175,7 +175,13 @@ export function useChat() {
       if (!sessionId) {
         try {
           const session = await createSession(controller.signal, initialSources);
-          setSessions((prev) => [session, ...prev]);
+          setSessions((prev) => [
+            {
+              ...session,
+              title: content.trim().replace(/\s+/g, " ").slice(0, 100) || session.title,
+            },
+            ...prev,
+          ]);
           sessionId = session.id;
           activeSessionIdRef.current = sessionId;
           setActiveSessionId(sessionId);

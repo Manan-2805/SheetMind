@@ -22,6 +22,7 @@ export interface ProviderProfile {
   url: string;
   model: string;
   max_input_tokens: number;
+  context_window?: number | null;
   api_key_set: boolean;
 }
 
@@ -43,6 +44,7 @@ export interface Settings {
   auto_chart_display: boolean;
   provider_profiles: ProviderProfile[];
   active_provider_id: string | null;
+  allow_hosted_suggestions: boolean;
 }
 
 export type SettingsUpdate = Omit<
@@ -66,6 +68,7 @@ export interface TestLLMResponse {
   latency_ms: number;
   message: string;
   models?: string[];
+  context_window?: number | null;
 }
 
 export interface PullModelResponse {

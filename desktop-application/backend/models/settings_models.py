@@ -26,9 +26,11 @@ _settings_lock = Lock()
 
 
 def _include_legacy_profiles(settings: SettingsResponse) -> SettingsResponse:
-    if settings.provider_profiles:
-        return settings
-    if settings.openai.api_key and settings.openai.model.strip():
+    if (
+        settings.openai.api_key
+        and settings.openai.model.strip()
+        and not any(profile.provider == "openai" for profile in settings.provider_profiles)
+    ):
         settings.provider_profiles.append(
             ProviderProfile(
                 id="legacy-openai",
@@ -40,7 +42,9 @@ def _include_legacy_profiles(settings: SettingsResponse) -> SettingsResponse:
                 max_input_tokens=settings.openai.max_input_tokens,
             )
         )
-    if settings.ollama.model.strip():
+    if settings.ollama.model.strip() and not any(
+        profile.provider == "ollama" for profile in settings.provider_profiles
+    ):
         settings.provider_profiles.append(
             ProviderProfile(
                 id="legacy-ollama",
@@ -51,9 +55,10 @@ def _include_legacy_profiles(settings: SettingsResponse) -> SettingsResponse:
                 max_input_tokens=settings.ollama.max_input_tokens,
             )
         )
-    settings.active_provider_id = next(
-        (p.id for p in settings.provider_profiles if p.provider == settings.llm_provider), None
-    )
+    if settings.active_provider_id is None:
+        legacy_id = f"legacy-{settings.llm_provider}"
+        if any(profile.id == legacy_id for profile in settings.provider_profiles):
+            settings.active_provider_id = legacy_id
     return settings
 
 
@@ -149,7 +154,7 @@ def save_provider_profile(
             settings.provider_profiles[settings.provider_profiles.index(old)] = profile
         else:
             settings.provider_profiles.append(profile)
-        if settings.active_provider_id in (None, profile.id):
+        if settings.active_provider_id == profile.id:
             _activate(settings, profile)
         update_settings_db(settings)
         return settings
@@ -163,6 +168,29 @@ def activate_provider_profile(profile_id: str) -> SettingsResponse:
         if profile is None:
             raise LookupError("Provider profile not found.")
         _activate(settings, profile)
+        update_settings_db(settings)
+        return settings
+
+
+def delete_provider_profile(profile_id: str) -> SettingsResponse:
+    """Remove a configuration, leaving activation of a replacement to the user."""
+    with _settings_lock:
+        settings = get_settings()
+        profile = next((item for item in settings.provider_profiles if item.id == profile_id), None)
+        if profile is None:
+            raise LookupError("Model not found.")
+        settings.provider_profiles.remove(profile)
+        if settings.active_provider_id == profile_id:
+            settings.active_provider_id = None
+        # A removed profile must not be reconstructed from the legacy connection fields.
+        if profile.provider == "openai" and (
+            settings.openai.base_url == profile.url and settings.openai.model == profile.model
+        ):
+            settings.openai = OpenAISettingsSchema()
+        if profile.provider == "ollama" and (
+            settings.ollama.url == profile.url and settings.ollama.model == profile.model
+        ):
+            settings.ollama = OllamaSettingsSchema()
         update_settings_db(settings)
         return settings
 
