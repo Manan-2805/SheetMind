@@ -167,6 +167,7 @@ class ChatContextUsage(BaseModel):
     context_window: int | None = None
     response_reserve: int
     compacted: bool = False
+    history_omitted: bool = False
     over_budget: bool = False
     provider_prompt_tokens: int | None = None
 

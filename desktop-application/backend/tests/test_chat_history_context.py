@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from dependencies import current_username
 from models.chat_history_models import get_message_page, search_history
-from models.chat_models import create_session, preview_chat_context
+from models.chat_models import _get_recent_turns, create_session, preview_chat_context
 from schemas.chat_schemas import ChatContextRequest
 from services.chat_context import make_prompt
 from services.duckdb_service import close_connection, get_connection
@@ -93,3 +93,25 @@ class ChatHistoryTests(TestCase):
         oversized = make_prompt("Next", "fields " * 600, turns, 700)
         self.assertTrue(oversized.usage.over_budget)
         self.assertIn("fields " * 600, str(oversized.messages))
+
+    def test_compaction_recovers_early_decisions_in_long_history(self):
+        """Keep an early instruction and disclose details skipped outside the bounded summary."""
+        with get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO chat_messages (id, session_id, role, content, created_at)
+                SELECT 'earlier-' || i, ?, 'user',
+                       CASE WHEN i = 0 THEN 'Always use fiscal year 2023 for the baseline'
+                            ELSE 'Earlier question ' || i END,
+                       TIMESTAMP '2024-01-01' + i * INTERVAL '1 minute'
+                FROM range(60) t(i)
+                """,
+                [self.session.id],
+            )
+            turns = _get_recent_turns(conn, self.session.id)
+        plan = make_prompt("Use the established baseline", "", turns, 1000)
+        self.assertTrue(plan.usage.compacted)
+        self.assertTrue(plan.usage.history_omitted)
+        self.assertIn("Always use fiscal year 2023", str(plan.messages))
+        self.assertIn("Shipped orders 39", str(plan.messages))
+        self.assertLessEqual(plan.usage.estimated_input_tokens, 1000)

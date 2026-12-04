@@ -5,6 +5,7 @@ import json
 import re
 import time
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,7 +32,7 @@ from schemas.chat_schemas import (
     ResultTable,
 )
 from services.chart_service import generate_chart
-from services.chat_context import PromptPlan, make_prompt, model_limits
+from services.chat_context import IMPORTANT_CONTEXT_PATTERN, PromptPlan, make_prompt, model_limits
 from services.duckdb_service import get_connection
 from services.llm_client import (
     ProviderRequestError,
@@ -327,25 +328,43 @@ def _get_recent_turns(
     exclude_message_id: str | None = None,
     limit_pairs: int = 48,
 ) -> list[dict[str, Any]]:
-    """Load bounded questions and their latest replies, before the current turn if present."""
+    """Read recent turns and a bounded, prioritized extract from earlier history."""
     rows = conn.execute(
         """WITH before_turn AS (
                 SELECT created_at, id FROM chat_messages WHERE session_id = ? AND id = ?
-            ), questions AS (
-                SELECT q.id, q.created_at, q.content, q.referenced_files_json FROM chat_messages q
+            ), ranked_questions AS (
+                SELECT q.id, q.created_at, q.content, q.referenced_files_json,
+                       row_number() OVER (ORDER BY q.created_at DESC, q.id DESC) AS ordinal,
+                       count(*) OVER () AS question_count
+                FROM chat_messages q
                 WHERE q.session_id = ? AND q.role = 'user' AND NOT EXISTS (
                     SELECT 1 FROM before_turn b WHERE (q.created_at, q.id) >= (b.created_at, b.id)
                 )
-                ORDER BY q.created_at DESC, q.id DESC LIMIT ?
+            ), questions AS (
+                SELECT * FROM ranked_questions WHERE ordinal <= ?
+                UNION ALL
+                (SELECT * FROM ranked_questions WHERE ordinal > ?
+                 ORDER BY regexp_matches(content, ?) DESC NULLS LAST, ordinal LIMIT 24)
             )
             SELECT q.content, q.referenced_files_json, a.content, a.sql_generated, a.feedback_reason,
-                   (SELECT list(coalesce(title, filename)) FROM artifacts WHERE source_message_id = a.id)
+                   (SELECT list(coalesce(title, filename)) FROM artifacts WHERE source_message_id = a.id),
+                   q.ordinal > ?, q.question_count > ? + 24
             FROM questions q LEFT JOIN LATERAL (
                 SELECT id, content, sql_generated, feedback_reason FROM chat_messages a
                 WHERE a.session_id = ? AND a.parent_user_message_id = q.id AND a.role = 'assistant'
                 ORDER BY coalesce(a.version, 1) DESC, a.created_at DESC, a.id DESC LIMIT 1
             ) a ON true ORDER BY q.created_at, q.id""",
-        [session_id, exclude_message_id, session_id, limit_pairs, session_id],
+        [
+            session_id,
+            exclude_message_id,
+            session_id,
+            limit_pairs,
+            limit_pairs,
+            IMPORTANT_CONTEXT_PATTERN,
+            limit_pairs,
+            limit_pairs,
+            session_id,
+        ],
     ).fetchall()
     return [
         {
@@ -355,8 +374,10 @@ def _get_recent_turns(
             "feedback_reason": feedback,
             "referenced_files": json.loads(refs) if refs else [],
             "artifacts": artifacts or [],
+            "older_excerpt": older,
+            "unreviewed_earlier_turns": unreviewed and older,
         }
-        for question, refs, answer, sql, feedback, artifacts in rows
+        for question, refs, answer, sql, feedback, artifacts, older, unreviewed in rows
     ]
 
 
@@ -523,42 +544,37 @@ def _resolve_schema_tables(
 
 
 def _build_schema_info(conn, tables: list[dict[str, str]]) -> str:
-    """Execute the _build_schema_info operation."""
-    schema_info = ""
-    for entry in tables:
-        filename = entry["filename"]
-        sheet_name = entry["sheet_name"]
-        table_name = entry["table_name"]
-        try:
-            cols = conn.execute(
-                "SELECT column_name, data_type, comment FROM duckdb_columns() "
-                "WHERE table_name = ? AND schema_name = 'main' ORDER BY column_index",
-                [table_name],
-            ).fetchall()
-            col_defs = ", ".join(
-                f"{column} ({dtype})" + (f" - {description}" if description else "")
-                for column, dtype, description in cols
-            )
-            table_description = conn.execute(
-                "SELECT comment FROM duckdb_tables() WHERE table_name = ? AND schema_name = 'main'",
-                [table_name],
-            ).fetchone()
-            description_text = (
-                f"Description: {table_description[0]}\n"
-                if table_description and table_description[0]
-                else ""
-            )
-            schema_info += (
-                f"File: {filename}\n"
-                f"Sheet: {sheet_name}\n"
-                f"DuckDB Table Name: {table_name}\n"
-                f"{description_text}"
-                f"Columns: {col_defs}\n\n"
-            )
-        except Exception as exc:
-            get_logger().warning("Could not describe imported table: %s", type(exc).__name__)
+    """Describe selected tables with one catalog read regardless of source count."""
+    empty = "No completed tables available yet."
+    if not tables:
+        return empty
+    columns = defaultdict(list)
+    descriptions = {}
+    rows = conn.execute(
+        """SELECT c.table_name, c.column_name, c.data_type, c.comment, t.comment
+           FROM duckdb_columns() c JOIN duckdb_tables() t USING (database_name, schema_name, table_name)
+           WHERE c.schema_name = 'main' AND list_contains(?, c.table_name)
+           ORDER BY c.table_name, c.column_index""",
+        [[entry["table_name"] for entry in tables]],
+    ).fetchall()
+    for table, name, dtype, description, table_comment in rows:
+        columns[table].append(f"{name} ({dtype})" + (f" - {description}" if description else ""))
+        if table_comment:
+            descriptions[table] = f"Description: {table_comment}\n"
 
-    return schema_info or "No completed tables available yet."
+    parts = []
+    for entry in tables:
+        name = entry["table_name"]
+        if name not in columns:
+            continue
+        parts.append(
+            f"File: {entry['filename']}\n"
+            f"Sheet: {entry['sheet_name']}\n"
+            f"DuckDB Table Name: {name}\n"
+            f"{descriptions.get(name, '')}"
+            f"Columns: {', '.join(columns[name])}\n\n"
+        )
+    return "".join(parts) or empty
 
 
 def _get_message_sql(conn, message_id: str) -> tuple[str, str]:
@@ -1158,7 +1174,7 @@ def _prepare_session_schema_context(
 
 
 def _plan_chat_prompt(
-    conn, session_id, content, schema, turns, settings, propose_title=False
+    conn, session_id, content, schema, turns, *, settings, propose_title=False
 ) -> PromptPlan:
     budget, window, reserve = model_limits(settings)
     saved = (
@@ -1199,15 +1215,23 @@ def preview_chat_context(body: ChatContextRequest) -> ChatContextUsage:
         else:
             _, schema = _prepare_schema_context(conn, body.referenced_files, body.question, turns)
         return _plan_chat_prompt(
-            conn, body.session_id, body.question, schema, turns, settings, not turns
+            conn,
+            body.session_id,
+            body.question,
+            schema,
+            turns,
+            settings=settings,
+            propose_title=not turns,
         ).usage
 
 
 def _persist_chat_memory(conn, session_id: str, plan: PromptPlan) -> None:
     if plan.memory and plan.memory.get("text"):
+        encoded = json.dumps(plan.memory)
         conn.execute(
-            "UPDATE chat_sessions SET context_summary_json = ? WHERE id = ?",
-            [json.dumps(plan.memory), session_id],
+            "UPDATE chat_sessions SET context_summary_json = ? "
+            "WHERE id = ? AND context_summary_json IS DISTINCT FROM ?",
+            [encoded, session_id, encoded],
         )
 
 
@@ -1276,7 +1300,14 @@ async def create_message(
         _prepare_title, conn, session_id, content
     )
     plan = await asyncio.to_thread(
-        _plan_chat_prompt, conn, session_id, content, schema_info, turns, settings, propose_title
+        _plan_chat_prompt,
+        conn,
+        session_id,
+        content,
+        schema_info,
+        turns,
+        settings=settings,
+        propose_title=propose_title,
     )
     if plan.usage.over_budget:
         raise ValueError(
@@ -1380,7 +1411,7 @@ async def create_message(
                         retry_content,
                         schema_info,
                         turns,
-                        settings,
+                        settings=settings,
                     )
                     if retry_plan.usage.over_budget:
                         break
@@ -1495,6 +1526,8 @@ async def create_message(
         session_title = await asyncio.to_thread(
             _finalize_title, conn, session_id, title_candidate, session_title
         )
+    else:
+        session_title = None
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "complete"})
 
     return ChatMessageResponse(
@@ -1584,8 +1617,8 @@ async def regenerate_response(
         effective_content,
         schema_info,
         turns,
-        settings,
-        propose_title,
+        settings=settings,
+        propose_title=propose_title,
     )
     if plan.usage.over_budget:
         raise ValueError(
@@ -1721,6 +1754,8 @@ async def regenerate_response(
         session_title = await asyncio.to_thread(
             _finalize_title, conn, session_id, title_candidate, session_title
         )
+    else:
+        session_title = None
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "complete"})
 
     return ChatMessageResponse(

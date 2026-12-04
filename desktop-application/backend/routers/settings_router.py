@@ -228,7 +228,10 @@ async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
                     (
                         value
                         for key, value in details.json().get("model_info", {}).items()
-                        if key.endswith(".context_length") and type(value) is int and value > 0
+                        if key.endswith(".context_length")
+                        and isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value > 0
                     ),
                     None,
                 )

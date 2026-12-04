@@ -12,6 +12,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 from pydantic import TypeAdapter
 
+from models.data_source_models import delete
+from models.settings_models import delete_all_files_db
 from schemas.excel_operations import MutationOperation
 from services.duckdb_service import close_connection, get_connection
 from services.excel_draft_service import (
@@ -31,7 +33,7 @@ from services.excel_editor_service import (
     recover_pending_workbook_saves,
     refresh_duckdb_sheet,
 )
-from services.storage_service import get_backups_dir, get_user_dir
+from services.storage_service import get_backups_dir, get_user_dir, workbook_draft_dir
 
 
 class ExcelDraftTests(TestCase):
@@ -153,3 +155,14 @@ class ExcelDraftTests(TestCase):
         recover_pending_workbook_saves()
         self.assertFalse(marker.exists())
         self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 10)
+
+    def test_deleting_sources_removes_their_unpublished_copies(self):
+        """Preserve unrelated drafts for a single delete and clear them on Delete All Files."""
+        apply_draft("test", open_draft("test").revision, "Sales", self.ops)
+        other_draft = workbook_draft_dir("other")
+        other_draft.mkdir()
+        delete("test")
+        self.assertFalse(workbook_draft_dir("test").exists())
+        self.assertTrue(other_draft.exists())
+        delete_all_files_db()
+        self.assertFalse(workbook_draft_dir().exists())

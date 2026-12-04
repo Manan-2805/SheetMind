@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from collections import OrderedDict
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
@@ -88,3 +89,14 @@ class ChatStartupTests(IsolatedAsyncioTestCase):
             {item.id: item.title for item in get_sessions()},
             {session.id: "Sales by Region", manual.id: "My own name"},
         )
+
+    async def test_offline_model_is_not_called_again_on_immediate_navigation(self):
+        """Back off failed background calls while leaving schema suggestions available."""
+        self.enterContext(patch("services.chat_suggestions._attempts", OrderedDict()))
+        merge_settings(UpdateSettingsRequest(llm_provider="ollama", ollama={"model": "fixture"}))
+        with patch("services.chat_suggestions._generate", side_effect=TimeoutError) as generate:
+            self.assertTrue((await get_suggestions(["sheet-demo"], True)).suggestions)
+            fallback = await get_suggestions(["sheet-demo"], True)
+            self.assertTrue(fallback.suggestions)
+            self.assertFalse(fallback.needs_refresh)
+            generate.assert_awaited_once()

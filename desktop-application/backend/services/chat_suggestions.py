@@ -3,21 +3,22 @@
 import asyncio
 import json
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from hashlib import sha256
 
 from dependencies import current_username
-from models.settings_models import get_settings
+from models.settings_models import CHAT_SUGGESTIONS_SETTINGS_ID, get_settings
 from schemas.chat_schemas import ChatSuggestion, ChatSuggestionsResponse
 from services.duckdb_service import get_connection
 from services.llm_client import complete_openai, llm_clients, unwrap_json_fence
 from services.logging_service import get_logger
 
-_CACHE_ID = 3
 _TTL = 45 * 60
 _COOLDOWN = 30
 _tasks: dict[str, asyncio.Task] = {}
 _foreground: set[object] = set()
+_attempts: OrderedDict[tuple[str, str], float] = OrderedDict()
 
 
 @contextmanager
@@ -56,7 +57,7 @@ def _context(sheet_ids: list[str] | None):
             "SELECT left(content, 180) FROM chat_messages WHERE role = 'user' ORDER BY created_at DESC, id DESC LIMIT 5"
         ).fetchall()
         saved = conn.execute(
-            "SELECT settings_json FROM settings WHERE id = ?", [_CACHE_ID]
+            "SELECT settings_json FROM settings WHERE id = ?", [CHAT_SUGGESTIONS_SETTINGS_ID]
         ).fetchone()
     sheets = [
         {
@@ -72,7 +73,34 @@ def _context(sheet_ids: list[str] | None):
     return sheets, [item[0] for item in recent], entries, get_settings()
 
 
-def _save(scope: str, fingerprint: str, suggestions: list[ChatSuggestion], previous: dict) -> None:
+def _fingerprint(sheets: list[dict], recent: list[str], settings) -> str:
+    return _digest(
+        [sheets, recent, settings.active_provider_id, settings.ollama.model, settings.openai.model]
+    )
+
+
+def _enabled(settings) -> bool:
+    if settings.llm_provider == "ollama":
+        return bool(settings.ollama.model)
+    return bool(settings.allow_hosted_suggestions and settings.openai.api_key)
+
+
+def _cooldown(attempt: tuple[str, str]) -> None:
+    _attempts[attempt] = time.monotonic()
+    _attempts.move_to_end(attempt)
+    if len(_attempts) > 128:
+        _attempts.popitem(last=False)
+
+
+def _save(
+    sheet_ids: list[str] | None,
+    scope: str,
+    fingerprint: str,
+    suggestions: list[ChatSuggestion],
+) -> bool:
+    sheets, recent, previous, settings = _context(sheet_ids)
+    if not _enabled(settings) or _fingerprint(sheets, recent, settings) != fingerprint:
+        return False
     previous[scope] = {
         "fingerprint": fingerprint,
         "created": time.time(),
@@ -83,8 +111,10 @@ def _save(scope: str, fingerprint: str, suggestions: list[ChatSuggestion], previ
     )
     with get_connection() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO settings VALUES (?, ?)", [_CACHE_ID, json.dumps(bounded)]
+            "INSERT OR REPLACE INTO settings VALUES (?, ?)",
+            [CHAT_SUGGESTIONS_SETTINGS_ID, json.dumps(bounded)],
         )
+    return True
 
 
 def _fallback(sheets: list[dict]) -> list[ChatSuggestion]:
@@ -169,24 +199,22 @@ async def get_suggestions(sheet_ids: list[str] | None, refresh: bool) -> ChatSug
     if not sheets:
         return ChatSuggestionsResponse(suggestions=[])
     scope = _digest(sorted(sheet["id"] for sheet in sheets))
-    fingerprint = _digest(
-        [sheets, recent, settings.active_provider_id, settings.ollama.model, settings.openai.model]
-    )
+    fingerprint = _fingerprint(sheets, recent, settings)
     entry = cache.get(scope, {})
     previous = entry.get("suggestions", [])
     age = time.time() - entry.get("created", 0)
     valid = entry.get("fingerprint") == fingerprint and age < _TTL
-    enabled = (
-        bool(settings.ollama.model)
-        if settings.llm_provider == "ollama"
-        else bool(settings.allow_hosted_suggestions and settings.openai.api_key)
-    )
+    enabled = _enabled(settings)
     fallback = _fallback(sheets)
     cached = [ChatSuggestion.model_validate(item) for item in previous] if valid and enabled else []
-    result = ChatSuggestionsResponse(
-        suggestions=cached or fallback, needs_refresh=enabled and not valid and age >= _COOLDOWN
-    )
     user = current_username.get("default")
+    attempt = (user, scope)
+    now = time.monotonic()
+    cooled = attempt not in _attempts or now - _attempts[attempt] >= _COOLDOWN
+    result = ChatSuggestionsResponse(
+        suggestions=cached or fallback,
+        needs_refresh=enabled and not valid and cooled,
+    )
     if not refresh or not result.needs_refresh or _foreground or user in _tasks:
         return result
     task = asyncio.create_task(_generate(settings, sheets, recent, previous))
@@ -195,16 +223,18 @@ async def get_suggestions(sheet_ids: list[str] | None, refresh: bool) -> ChatSug
         async with asyncio.timeout(18):
             generated = await task
         if not generated:
+            _cooldown(attempt)
             return result
         pool = {item.text.casefold(): item for item in [*generated, *fallback]}
         suggestions = list(pool.values())[:6]
-        await asyncio.to_thread(_save, scope, fingerprint, suggestions, cache)
-        return ChatSuggestionsResponse(suggestions=suggestions)
+        saved = await asyncio.to_thread(_save, sheet_ids, scope, fingerprint, suggestions)
+        return ChatSuggestionsResponse(suggestions=suggestions) if saved else result
     except asyncio.CancelledError:
         if asyncio.current_task().cancelling():
             raise
         return result
     except Exception as exc:
+        _cooldown(attempt)
         get_logger().info("Background suggestions unavailable: %s", type(exc).__name__)
         return result
     finally:

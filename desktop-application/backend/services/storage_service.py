@@ -3,8 +3,10 @@
 import json
 import logging
 import os
+import shutil
 import sys
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 from dependencies import current_username
@@ -57,6 +59,24 @@ def get_uploads_dir(username: str | None = None) -> Path:
     path = get_user_dir(username) / "uploads"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def workbook_draft_dir(file_id: str | None = None) -> Path:
+    """Return the location of one draft or the current profile's draft directory."""
+    root = get_user_dir() / "drafts"
+    return root / sha256(file_id.encode()).hexdigest() if file_id is not None else root
+
+
+def remove_workbook_drafts(file_id: str | None = None) -> None:
+    """Discard unpublished working copies for deleted sources."""
+    try:
+        shutil.rmtree(workbook_draft_dir(file_id))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Could not remove workbook drafts: %s", type(exc).__name__
+        )
 
 
 def get_exports_dir(username: str | None = None) -> Path:

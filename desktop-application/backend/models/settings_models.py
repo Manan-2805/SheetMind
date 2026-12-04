@@ -20,9 +20,11 @@ from services.storage_service import (
     get_debug_prompts_dir,
     get_uploads_dir,
     remove_chat_charts,
+    remove_workbook_drafts,
 )
 
 _settings_lock = Lock()
+CHAT_SUGGESTIONS_SETTINGS_ID = 3
 
 
 def _include_legacy_profiles(settings: SettingsResponse) -> SettingsResponse:
@@ -206,7 +208,10 @@ def clear_chat_history_db() -> int:
         ).fetchall()
         conn.execute("DELETE FROM chat_messages")
         conn.execute("DELETE FROM chat_sessions")
-        conn.execute("DELETE FROM settings WHERE id = ?", [CHAT_SOURCES_SETTINGS_ID])
+        conn.execute(
+            "DELETE FROM settings WHERE id IN (?, ?)",
+            [CHAT_SOURCES_SETTINGS_ID, CHAT_SUGGESTIONS_SETTINGS_ID],
+        )
         conn.commit()
 
     remove_chat_charts([url for (url,) in charts])
@@ -235,10 +240,12 @@ def delete_all_files_db() -> int:
         conn.execute("DELETE FROM excel_sheets")
         conn.execute("DELETE FROM excel_files")
         conn.execute("DELETE FROM edit_history")
+        conn.execute("DELETE FROM settings WHERE id = ?", [CHAT_SUGGESTIONS_SETTINGS_ID])
         conn.commit()
 
     for root in (get_uploads_dir(), get_backups_dir()):
         for path in root.iterdir():
             if path.is_symlink() or path.is_file():
                 path.unlink(missing_ok=True)
+    remove_workbook_drafts()
     return count

@@ -29,7 +29,7 @@ from services.excel_editor_service import (
 )
 from services.excel_mutation_service import dry_run_mutation
 from services.excel_workbook_service import read_sheet
-from services.storage_service import get_user_dir
+from services.storage_service import workbook_draft_dir
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ def _stamp(path: Path) -> str:
 
 
 def _draft(file_id: str, filename: str, saved: Path) -> Draft:
-    folder = get_user_dir() / "drafts" / sha256(file_id.encode()).hexdigest()
+    folder = workbook_draft_dir(file_id)
     base = _stamp(saved)
     existing = next((path for path in folder.glob("draft-*.xlsx") if path.is_file()), None)
     return Draft(
@@ -118,11 +118,10 @@ def open_draft(file_id: str) -> OpenDraftResponse:
 
 def read_draft_sheet(file_id: str, sheet_name: str, revision: str | None = None) -> SheetData:
     """Load sheet contents from the selected draft revision."""
-    with (
-        _locked_draft(file_id, revision) as (_, state),
-        closing(load_workbook(state.source)) as workbook,
-    ):
-        return read_sheet(_workbook_sheet(workbook, sheet_name))
+    with _locked_draft(file_id, revision) as (_, state):
+        workbook = load_workbook(state.source)
+        with closing(workbook):
+            return read_sheet(_workbook_sheet(workbook, sheet_name))
 
 
 def draft_frame(file_id: str, sheet_name: str, revision: str) -> pd.DataFrame:
@@ -133,35 +132,33 @@ def draft_frame(file_id: str, sheet_name: str, revision: str) -> pd.DataFrame:
 
 def sync_draft(file_id: str, revision: str, sheets, formatting) -> DraftVersion:
     """Persist manual grid changes without touching the saved file or DuckDB data."""
-    with (
-        _locked_draft(file_id, revision) as (_, state),
-        closing(load_workbook(state.source)) as workbook,
-    ):
-        if not write_manual_changes(workbook, sheets, formatting):
-            return state.version()
-        return _write_draft(state, workbook.save)
+    with _locked_draft(file_id, revision) as (_, state):
+        workbook = load_workbook(state.source)
+        with closing(workbook):
+            if not write_manual_changes(workbook, sheets, formatting):
+                return state.version()
+            return _write_draft(state, workbook.save)
 
 
 def apply_draft(file_id: str, revision: str, sheet_name: str, operations) -> DraftVersion:
     """Apply one proposal only if the preview revision is still current."""
-    with (
-        _locked_draft(file_id, revision) as (_, state),
-        closing(load_workbook(state.source)) as workbook,
-    ):
-        if not operations:
-            raise EditorError(400, "There is no edit to apply.")
-        sheet = _workbook_sheet(workbook, sheet_name)
-        data = read_sheet(sheet)
-        original = pd.DataFrame(_sheet_values(data), columns=data.columns, dtype=object)
-        diff, updated = dry_run_mutation(original, operations)
-        if (
-            not diff
-            and original.index.equals(updated.index)
-            and original.columns.equals(updated.columns)
-        ):
-            return state.version()
-        write_mutation(sheet, original, updated, diff)
-        return _write_draft(state, workbook.save)
+    with _locked_draft(file_id, revision) as (_, state):
+        workbook = load_workbook(state.source)
+        with closing(workbook):
+            if not operations:
+                raise EditorError(400, "There is no edit to apply.")
+            sheet = _workbook_sheet(workbook, sheet_name)
+            data = read_sheet(sheet)
+            original = pd.DataFrame(_sheet_values(data), columns=data.columns, dtype=object)
+            diff, updated = dry_run_mutation(original, operations)
+            if (
+                not diff
+                and original.index.equals(updated.index)
+                and original.columns.equals(updated.columns)
+            ):
+                return state.version()
+            write_mutation(sheet, original, updated, diff)
+            return _write_draft(state, workbook.save)
 
 
 def save_draft(file_id: str, revision: str) -> DraftVersion:
