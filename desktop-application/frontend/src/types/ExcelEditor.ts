@@ -104,10 +104,11 @@ export interface PendingChange {
   targetSheet: string;
   affectedRowCount: number;
   diffRows: DiffRow[]; // ALL changed rows, no limit
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "stale";
   appliedAt?: string; // ISO timestamp, set on accept
   operations: MutationOperation[];
   operationSummary: string;
+  revision: string;
 }
 
 export interface EditorSession {
@@ -117,7 +118,8 @@ export interface EditorSession {
   sheets: SheetData[];
   formattingMap: CellFormattingMap;
   changeStack: PendingChange[]; // all changes this session, all statuses
-  isDirty: boolean; // true if formatting changes not yet saved
+  isDirty: boolean;
+  hasDraft: boolean;
   frozenRows: number; // 0 = none
   frozenCols: number; // 0 = none
 }

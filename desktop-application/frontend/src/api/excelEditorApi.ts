@@ -29,15 +29,65 @@ export const openFile = async (fileId: string): Promise<OpenFileResponse> => {
   return resp.data;
 };
 
-export const downloadWorkbook = async (fileId: string, filename: string): Promise<void> => {
-  const response = await client.get<Blob>(`${API_BASE}/download`, {
+export interface DraftVersion {
+  revision: string;
+  hasDraft: boolean;
+  saved: boolean;
+}
+
+export async function openDraft(fileId: string): Promise<OpenFileResponse & DraftVersion> {
+  return (await client.get(`${API_BASE}/draft/open`, { params: { file_id: fileId } })).data;
+}
+
+export async function getDraftSheet(
+  fileId: string,
+  sheetName: string,
+  revision: string
+): Promise<SheetData> {
+  return (
+    await client.get(`${API_BASE}/draft/sheet`, {
+      params: { file_id: fileId, sheet_name: sheetName, revision },
+    })
+  ).data;
+}
+
+interface DraftAction {
+  fileId: string;
+  revision: string;
+}
+
+export async function syncDraft(
+  params: DraftAction & { sheets: SheetData[]; formattingMap: Record<string, CellFormatting> }
+): Promise<DraftVersion> {
+  return (await client.post(`${API_BASE}/draft/sync`, params)).data;
+}
+
+export async function applyDraft(
+  params: DraftAction & { sheetName: string; operations: MutationOperation[] }
+): Promise<DraftVersion> {
+  return (await client.post(`${API_BASE}/draft/apply`, params)).data;
+}
+
+export async function updateDraft(
+  action: "save" | "discard" | "restore",
+  params: DraftAction & { historyId?: string }
+): Promise<DraftVersion> {
+  return (await client.post(`${API_BASE}/draft/${action}`, params)).data;
+}
+
+export const downloadWorkbook = async (
+  fileId: string,
+  filename: string,
+  draft = false
+): Promise<void> => {
+  const response = await client.get<Blob>(`${API_BASE}/${draft ? "draft/" : ""}download`, {
     params: { file_id: fileId },
     responseType: "blob",
   });
   const url = URL.createObjectURL(response.data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = draft ? filename.replace(/\.xlsx$/i, "-draft.xlsx") : filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -63,8 +113,9 @@ export const mutateFile = async (params: {
   fileId: string;
   sheetName: string;
   userInstruction: string;
-  currentRows: CellValue[][];
-  columns: string[];
+  currentRows?: CellValue[][];
+  columns?: string[];
+  draftRevision?: string;
 }): Promise<MutationResponse> => {
   const resp = await client.post(`${API_BASE}/mutate`, params);
   return resp.data;

@@ -1,0 +1,155 @@
+"""Exercise recoverable workbook drafts against real workbook files and DuckDB tables."""
+
+import json
+import os
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
+from pydantic import TypeAdapter
+
+from schemas.excel_operations import MutationOperation
+from services.duckdb_service import close_connection, get_connection
+from services.excel_draft_service import (
+    apply_draft,
+    discard_draft,
+    draft_frame,
+    open_draft,
+    read_draft_sheet,
+    restore_draft,
+    save_draft,
+    sync_draft,
+)
+from services.excel_editor_service import (
+    EditorError,
+    get_edit_history,
+    open_excel_sheet,
+    recover_pending_workbook_saves,
+    refresh_duckdb_sheet,
+)
+from services.storage_service import get_backups_dir, get_user_dir
+
+
+class ExcelDraftTests(TestCase):
+    """Create a private workbook with independently imported sheets."""
+
+    def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, SHEETMIND_DATA_DIR=folder))
+        self.addCleanup(close_connection, "default")
+        self.saved = Path(folder) / "Synthetic.xlsx"
+        workbook = Workbook()
+        sales = workbook.active
+        sales.title = "Sales"
+        sales.append(["product", "price"])
+        sales.append(["Notebook", 10])
+        sales["A1"].font = Font(bold=True)
+        labels = workbook.create_sheet("Labels")
+        labels.append(["label"])
+        labels.append(["Office"])
+        workbook.save(self.saved)
+        workbook.close()
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT INTO excel_files (id, original_filename, stored_path, uploaded_at) VALUES ('test', 'Synthetic.xlsx', ?, now())",
+                [str(self.saved)],
+            )
+            for title in ["Sales", "Labels"]:
+                table = f"file_{title.lower()}"
+                conn.execute(
+                    "INSERT INTO excel_sheets (id, excel_file_id, sheet_name, table_name, imported_at) VALUES (?, 'test', ?, ?, now())",
+                    [title, title, table],
+                )
+                refresh_duckdb_sheet(conn, "test", title, self.saved)
+        self.ops = TypeAdapter(list[MutationOperation]).validate_python(
+            [
+                {
+                    "type": "value_update",
+                    "column": "price",
+                    "value": {"op": "add", "args": [{"col": "price"}, {"const": 2}]},
+                }
+            ]
+        )
+
+    def test_manual_and_ai_edits_publish_together_and_restore_as_draft(self):
+        """Autosave both sheets, recover after reconnect, then publish one version."""
+        initial = open_draft("test")
+        self.assertFalse(initial.hasDraft)
+        first = read_draft_sheet("test", "Sales", initial.revision)
+        first.rows[0][1] = 13
+        manual = sync_draft("test", initial.revision, [first], {})
+        self.assertEqual(draft_frame("test", "Sales", manual.revision).iloc[0, 1], 13)
+        with self.assertRaises(EditorError) as stale:
+            apply_draft("test", initial.revision, "Sales", self.ops)
+        self.assertEqual(stale.exception.status_code, 409)
+        ai = apply_draft("test", manual.revision, "Sales", self.ops)
+        ai = apply_draft("test", ai.revision, "Sales", self.ops)
+        labels = read_draft_sheet("test", "Labels")
+        labels.rows[0][0] = "Draft label"
+        sync_draft("test", ai.revision, [labels], {})
+        before = open_excel_sheet("test", "Sales")
+        self.assertEqual(before.rows[0][1], 10)
+        self.assertEqual(get_edit_history("test"), [])
+        with get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (10,))
+        close_connection("default")
+        recovered = open_draft("test")
+        self.assertEqual(read_draft_sheet("test", "Sales", recovered.revision).rows[0][1], 17)
+        self.assertEqual(read_draft_sheet("test", "Labels").rows[0][0], "Draft label")
+        saved = save_draft("test", recovered.revision)
+        self.assertTrue(saved.saved)
+        self.assertFalse(save_draft("test", saved.revision).saved)
+        (history,) = get_edit_history("test")
+        with get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (17,))
+            self.assertEqual(
+                conn.execute("SELECT label FROM file_labels").fetchone(), ("Draft label",)
+            )
+        workbook = load_workbook(self.saved)
+        self.assertTrue(workbook["Sales"]["A1"].font.bold)
+        workbook.close()
+        restored = restore_draft("test", saved.revision, history.id)
+        self.assertEqual(read_draft_sheet("test", "Sales").rows[0][1], 10)
+        self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 17)
+        self.assertFalse(discard_draft("test", restored.revision).hasDraft)
+        self.assertEqual(len(get_edit_history("test")), 1)
+
+    def test_failed_publish_preserves_draft_workbook_and_database(self):
+        """A failed reimport keeps both the old saved workbook and unpublished edits."""
+        draft = apply_draft("test", open_draft("test").revision, "Sales", self.ops)
+        with (
+            patch(
+                "services.excel_editor_service.refresh_duckdb_sheet",
+                side_effect=RuntimeError("fixture failure"),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            save_draft("test", draft.revision)
+        self.assertEqual(open_draft("test").revision, draft.revision)
+        self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 10)
+        self.assertEqual(get_edit_history("test"), [])
+        with get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (10,))
+
+    def test_recover_interrupted_workbook_publish(self):
+        """Restore the previous workbook when the process stopped before its DB commit."""
+        backup = get_backups_dir() / "interrupted.xlsx"
+        shutil.copy2(self.saved, backup)
+        workbook = load_workbook(self.saved)
+        workbook["Sales"]["B2"] = 999
+        workbook.save(self.saved)
+        workbook.close()
+        folder = get_user_dir() / "workbook-publishes"
+        folder.mkdir()
+        marker = folder / "interrupted.json"
+        marker.write_text(
+            json.dumps({"file_id": "test", "history_id": "uncommitted", "backup": backup.name}),
+            encoding="utf-8",
+        )
+        recover_pending_workbook_saves()
+        self.assertFalse(marker.exists())
+        self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 10)

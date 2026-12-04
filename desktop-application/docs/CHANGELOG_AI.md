@@ -1,5 +1,6 @@
 # AI changelog
 
+- Keep manual and accepted AI edits in a recoverable workbook draft across sheets. Use draft revisions to reject stale previews, publish one version on Save to file, and restore backups as drafts. Recover interrupted workbook and database publishes at startup.
 - Page chat history by whole turns, search all stored titles and questions, and navigate loaded questions. Show effective prompt sections, allow custom instructions, and compact older context within the selected model's input budget.
 - Load the profile theme at startup, refresh source-specific chat starters in the background, and name conversations from their first successful answer. Manage Ollama and hosted models in one table with explicit activation and connection testing.
 - Use one keyboard-safe dialog for destructive actions and conversation renaming, with Cancel focused first. Increase the blur of clear desktop glass surfaces.

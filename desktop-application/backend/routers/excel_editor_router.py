@@ -11,16 +11,23 @@ from models.settings_models import get_settings
 from schemas.common_schemas import SuccessResponse
 from schemas.excel_editor_schemas import (
     ApplyRequest,
+    DraftApplyRequest,
+    DraftRequest,
+    DraftRestoreRequest,
+    DraftSyncRequest,
+    DraftVersion,
     FileListResponse,
     HistoryResponse,
     MutationRequest,
     MutationResponse,
+    OpenDraftResponse,
     OpenFileResponse,
     RestoreRequest,
     SaveRequest,
     SheetData,
 )
 from schemas.excel_operations import MutationPlan
+from services import excel_draft_service as drafts
 from services.excel_editor_service import (
     EditorError,
     apply_mutation_to_disk,
@@ -100,9 +107,18 @@ async def mutate_file(body: MutationRequest):
     # 1. Build prompt
     """Execute the mutate_file operation."""
     try:
-        df = await asyncio.to_thread(
-            load_mutation_frame, body.fileId, body.sheetName, len(body.currentRows), body.columns
-        )
+        if body.draftRevision is None:
+            df = await asyncio.to_thread(
+                load_mutation_frame,
+                body.fileId,
+                body.sheetName,
+                len(body.currentRows),
+                body.columns,
+            )
+        else:
+            df = await asyncio.to_thread(
+                drafts.draft_frame, body.fileId, body.sheetName, body.draftRevision
+            )
     except EditorError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     question = missing_formula_calculation(body.userInstruction)
@@ -122,7 +138,7 @@ async def mutate_file(body: MutationRequest):
     prompt_msgs = build_mutation_prompt(
         user_instruction=body.userInstruction,
         sheet_name=body.sheetName,
-        columns=body.columns,
+        columns=list(df.columns),
         col_types=col_types,
         sample_rows=sample_rows,
         row_count=len(df),
@@ -255,3 +271,69 @@ def restore(body: RestoreRequest):
     except EditorError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return SuccessResponse(success=True)
+
+
+def _draft_operation(operation, *args):
+    try:
+        return operation(*args)
+    except EditorError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/draft/open", response_model=OpenDraftResponse)
+def open_draft(file_id: str):
+    """Open or recover a workbook draft."""
+    return _draft_operation(drafts.open_draft, file_id)
+
+
+@router.get("/draft/sheet", response_model=SheetData)
+def get_draft_sheet(file_id: str, sheet_name: str, revision: str):
+    """Read a sheet from a particular workbook draft revision."""
+    return _draft_operation(drafts.read_draft_sheet, file_id, sheet_name, revision)
+
+
+@router.post("/draft/sync", response_model=DraftVersion)
+def sync_draft(body: DraftSyncRequest):
+    """Persist a manual edit to the workbook draft."""
+    return _draft_operation(
+        drafts.sync_draft, body.fileId, body.revision, body.sheets, body.formattingMap
+    )
+
+
+@router.post("/draft/apply", response_model=DraftVersion)
+def apply_draft(body: DraftApplyRequest):
+    """Apply an AI proposal to the current draft."""
+    return _draft_operation(
+        drafts.apply_draft, body.fileId, body.revision, body.sheetName, body.operations
+    )
+
+
+@router.post("/draft/save", response_model=DraftVersion)
+def save_draft(body: DraftRequest):
+    """Publish all workbook draft changes together."""
+    return _draft_operation(drafts.save_draft, body.fileId, body.revision)
+
+
+@router.post("/draft/discard", response_model=DraftVersion)
+def discard_draft(body: DraftRequest):
+    """Discard unpublished edits."""
+    return _draft_operation(drafts.discard_draft, body.fileId, body.revision)
+
+
+@router.post("/draft/restore", response_model=DraftVersion)
+def restore_draft(body: DraftRestoreRequest):
+    """Load an older revision into the draft."""
+    return _draft_operation(drafts.restore_draft, body.fileId, body.revision, body.historyId)
+
+
+@router.get("/draft/download")
+def download_draft(file_id: str) -> FileResponse:
+    """Download a copy of unpublished edits."""
+    filename, path = _draft_operation(drafts.get_draft_download, file_id)
+    return FileResponse(
+        path,
+        filename=filename,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )

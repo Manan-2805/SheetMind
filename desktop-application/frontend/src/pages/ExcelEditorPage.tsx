@@ -37,6 +37,7 @@ function EditorWorkspace({
     history,
     loadHistory,
     restoreBackup,
+    discardDraft,
     activeSheetIndex,
     univerRef,
     onWorkbookReady,
@@ -124,11 +125,10 @@ function EditorWorkspace({
           {session.isDirty && (
             <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-warning/10 text-warning animate-pulse">
               <div className="h-1.5 w-1.5 rounded-full bg-warning" />
-              <span className="text-[10px] font-bold uppercase tracking-wider">
-                Unsaved Changes
-              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider">Unsaved draft</span>
             </div>
           )}
+          {!session.isDirty && <span className="text-ui-label text-text-secondary">Saved</span>}
 
           <details
             className="relative text-xs"
@@ -158,15 +158,15 @@ function EditorWorkspace({
                 type="button"
                 onClick={async () => {
                   const confirmed = await confirmAction({
-                    title: "Restore workbook revision",
+                    title: "Load revision into draft",
                     description:
-                      "This replaces the current workbook contents with the selected revision.",
-                    confirmLabel: "Restore revision",
+                      "This replaces any work in the current draft. The saved workbook changes when you click Save to file.",
+                    confirmLabel: "Load revision",
                   });
                   if (confirmed) await restoreBackup(historyId);
                 }}
                 className="desktop-list-action"
-                disabled={!historyId || session.isDirty || isLoading || isSaving || isGenerating}
+                disabled={!historyId || isLoading || isSaving || isGenerating}
               >
                 Restore
               </button>
@@ -175,13 +175,44 @@ function EditorWorkspace({
 
           <button
             type="button"
-            onClick={downloadFile}
+            onClick={() => void downloadFile()}
             disabled={isSaving}
             className="flex h-9 items-center gap-2 rounded-lg border border-border-default px-3 text-xs font-semibold hover:bg-bg-hover disabled:opacity-50"
           >
             <Download className="size-3.5" />
-            Download copy
+            Download saved copy
           </button>
+
+          {session.isDirty && (
+            <div className="flex gap-1">
+              <button
+                type="button"
+                className="desktop-list-action"
+                disabled={isLoading || isSaving}
+                onClick={() => void downloadFile(true)}
+              >
+                Download draft
+              </button>
+              <button
+                type="button"
+                className="desktop-list-action text-destructive"
+                disabled={isLoading || isSaving || isGenerating}
+                onClick={async () => {
+                  if (
+                    await confirmAction({
+                      title: "Discard workbook draft",
+                      description:
+                        "Remove all unpublished changes across this workbook. The saved version stays available.",
+                      confirmLabel: "Discard draft",
+                    })
+                  )
+                    await discardDraft();
+                }}
+              >
+                Discard draft
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -194,7 +225,7 @@ function EditorWorkspace({
             ) : (
               <Save className="h-3.5 w-3.5" />
             )}
-            Save to File
+            Save to file
           </button>
 
           <button
@@ -221,7 +252,7 @@ function EditorWorkspace({
       <Group orientation="vertical" className="flex-1 min-h-0">
         <Panel defaultSize={60} minSize={30} className="min-h-0">
           <div className="flex flex-col h-full min-h-0">
-            <div className="flex-1 relative min-h-0 h-full w-full">
+            <div className="flex-1 relative min-h-0 h-full w-full" inert={isLoading || isSaving}>
               <EditorGrid
                 key={workbookVersion}
                 sheets={session.sheets}

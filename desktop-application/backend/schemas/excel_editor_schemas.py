@@ -63,8 +63,9 @@ class MutationRequest(BaseModel):
     fileId: str
     sheetName: str
     userInstruction: str
-    currentRows: list[list[CellValue]]
-    columns: list[str]
+    currentRows: list[list[CellValue]] = Field(default_factory=list)
+    columns: list[str] = Field(default_factory=list)
+    draftRevision: str | None = Field(default=None, max_length=100)
 
 
 class MutationResponse(BaseModel):
@@ -133,3 +134,42 @@ class OpenFileResponse(BaseModel):
     filename: str
     sheets: list[SheetData]
     formattingMap: dict[str, CellFormatting] = Field(default_factory=dict)
+
+
+class DraftVersion(BaseModel):
+    """The revision of a managed workbook draft or its saved base."""
+
+    revision: str
+    hasDraft: bool
+    saved: bool = False
+
+
+class OpenDraftResponse(OpenFileResponse, DraftVersion):
+    """Workbook metadata and the revision currently open in the editor."""
+
+
+class DraftRequest(BaseModel):
+    """Guard a draft operation against an older workbook revision."""
+
+    fileId: str
+    revision: str = Field(max_length=100)
+
+
+class DraftSyncRequest(DraftRequest):
+    """Flush manual changes from loaded sheets into the durable draft."""
+
+    sheets: list[SheetData]
+    formattingMap: dict[str, CellFormatting]
+
+
+class DraftApplyRequest(DraftRequest):
+    """Apply a proposal to the exact draft used to preview it."""
+
+    sheetName: str
+    operations: Operations
+
+
+class DraftRestoreRequest(DraftRequest):
+    """Load a historical revision into the draft workspace."""
+
+    historyId: str

@@ -21,6 +21,7 @@ export function EditorDiffTable({
   const isPending = change.status === "pending";
   const isAccepted = change.status === "accepted";
   const isRejected = change.status === "rejected";
+  const isStale = change.status === "stale";
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-bg-base">
@@ -37,6 +38,7 @@ export function EditorDiffTable({
               Rejected
             </span>
           )}
+          {isStale && <span className="text-ui-label text-warning">Draft changed</span>}
           <h4 className="text-[13px] font-medium text-primary line-clamp-1">
             {change.operationSummary}
           </h4>
@@ -70,7 +72,7 @@ export function EditorDiffTable({
               </button>
             </>
           )}
-          {isRejected && (
+          {(isRejected || isStale) && (
             <button
               type="button"
               disabled={disabled}
@@ -152,7 +154,7 @@ export function EditorDiffTable({
         <span className="text-[10px] text-tertiary">
           {change.affectedRowCount} rows affected in {change.targetSheet}
           {isAccepted && ` • Applied at ${formatAbsoluteDateTime(change.appliedAt ?? "")}`}
-          {isAccepted && " • This change has been written to the file."}
+          {isAccepted && " • Applied to the workbook draft."}
         </span>
       </div>
     </div>

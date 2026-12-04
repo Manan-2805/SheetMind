@@ -11,6 +11,7 @@ import type {
   EditorSession,
   ExcelEditorFile,
   PendingChange,
+  SheetData,
 } from "@/types/ExcelEditor";
 
 type Workbook = NonNullable<ReturnType<FUniver["getActiveWorkbook"]>>;
@@ -38,6 +39,10 @@ export function useExcelEditor() {
   const [history, setHistory] = useState<api.HistoryRecord[]>([]);
   const isLoadingSheet = useRef(false);
   const formattingChanges = useRef<CellFormattingMap>({});
+  const pendingSheets = useRef(new Map<string, SheetData>());
+  const draftRevision = useRef("");
+  const inFlightSync = useRef<Promise<void> | null>(null);
+  const lastSyncError = useRef(false);
 
   const univerRef = useRef<FUniver | null>(null);
   const failedFileIdRef = useRef<string | null>(null);
@@ -73,7 +78,7 @@ export function useExcelEditor() {
       }
       setIsLoading(true);
       try {
-        const data = await api.openFile(fileId);
+        const data = await api.openDraft(fileId);
         failedFileIdRef.current = null; // reset failure flag on success
         if (import.meta.env.DEV) {
           const sheetStats = data.sheets.map((sheet) => ({
@@ -89,6 +94,8 @@ export function useExcelEditor() {
           });
         }
         formattingChanges.current = {};
+        draftRevision.current = data.revision;
+        pendingSheets.current.clear();
         setHistory([]);
         setSession({
           fileId: data.fileId,
@@ -97,7 +104,8 @@ export function useExcelEditor() {
           sheets: data.sheets,
           formattingMap: data.formattingMap || {},
           changeStack: [],
-          isDirty: false,
+          isDirty: data.hasDraft,
+          hasDraft: data.hasDraft,
           frozenRows: 0,
           frozenCols: 0,
         });
@@ -117,7 +125,8 @@ export function useExcelEditor() {
 
   const setActiveSheet = useCallback(
     async (index: number) => {
-      if (!session) return;
+      const session = sessionRef.current;
+      if (!session?.sheets[index]) return;
 
       if (univerRef.current) {
         const workbook = univerRef.current.getActiveWorkbook();
@@ -135,7 +144,11 @@ export function useExcelEditor() {
       if (!targetSheet.columns || !targetSheet.rows) {
         setIsLoading(true);
         try {
-          const data = await api.getSheetData(session.fileId, targetSheet.sheetName);
+          const data = await api.getDraftSheet(
+            session.fileId,
+            targetSheet.sheetName,
+            draftRevision.current
+          );
 
           if (univerRef.current) {
             const workbook = univerRef.current.getActiveWorkbook();
@@ -197,7 +210,7 @@ export function useExcelEditor() {
         }
       }
     },
-    [session, addToast]
+    [addToast]
   );
 
   const onWorkbookReady = useCallback(
@@ -216,19 +229,6 @@ export function useExcelEditor() {
         if (newIndex !== -1) {
           const curSession = sessionRef.current;
           if (curSession) {
-            if (curSession.isDirty && curSession.activeSheetIndex !== newIndex) {
-              const prevSheet = allSheets[curSession.activeSheetIndex];
-              if (prevSheet) {
-                prevSheet.activate();
-                addToast({
-                  type: "error",
-                  title: "Unsaved Changes",
-                  description: "Please save your current sheet changes before switching sheets.",
-                });
-                return;
-              }
-            }
-
             setSession((prev) => (prev ? { ...prev, activeSheetIndex: newIndex } : null));
 
             const targetSheet = curSession.sheets[newIndex];
@@ -242,9 +242,154 @@ export function useExcelEditor() {
     [setActiveSheet, addToast]
   );
 
+  const extractRowsFromSnapshot = useCallback((sheetSnapshot: Record<string, unknown>) => {
+    const cellData = (sheetSnapshot.cellData || {}) as Record<
+      number,
+      Record<number, { v?: CellValue; f?: string } | undefined> | undefined
+    >;
+    let lastRow = 0;
+    let lastCol = -1;
+    for (const [row, cells] of Object.entries(cellData)) {
+      for (const [col, cell] of Object.entries(cells || {})) {
+        if (cell?.f || (cell?.v !== null && cell?.v !== undefined && cell.v !== "")) {
+          lastRow = Math.max(lastRow, Number(row));
+          lastCol = Math.max(lastCol, Number(col));
+        }
+      }
+    }
+
+    const columns = Array.from({ length: lastCol + 1 }, (_, col) => {
+      const header = cellData[0]?.[col]?.v;
+      return header === null || header === undefined || header === ""
+        ? `Column ${col + 1}`
+        : String(header);
+    });
+    const formulaCells: string[] = [];
+    const rows = Array.from({ length: lastRow }, (_, row) =>
+      columns.map((_, col) => {
+        const cell = cellData[row + 1]?.[col];
+        if (cell?.f) formulaCells.push(`${row}:${col}`);
+        return cell?.f ?? cell?.v ?? null;
+      })
+    );
+    return { columns, rows, formulaCells };
+  }, []);
+
+  const updateDraftState = useCallback((version: api.DraftVersion) => {
+    draftRevision.current = version.revision;
+    setSession((current) =>
+      current
+        ? {
+            ...current,
+            hasDraft: version.hasDraft,
+            isDirty:
+              version.hasDraft ||
+              pendingSheets.current.size > 0 ||
+              Object.keys(formattingChanges.current).length > 0,
+            changeStack: current.changeStack.map((change) =>
+              change.status === "pending" && change.revision !== version.revision
+                ? { ...change, status: "stale" }
+                : change
+            ),
+          }
+        : null
+    );
+  }, []);
+
+  const syncManual = useCallback(async (): Promise<void> => {
+    while (
+      inFlightSync.current ||
+      pendingSheets.current.size ||
+      Object.keys(formattingChanges.current).length
+    ) {
+      if (inFlightSync.current) {
+        await inFlightSync.current;
+        continue;
+      }
+      const current = sessionRef.current;
+      if (!current) return;
+      const sheets = [...pendingSheets.current.values()];
+      const formatting = { ...formattingChanges.current };
+      const promise = api
+        .syncDraft({
+          fileId: current.fileId,
+          revision: draftRevision.current,
+          sheets,
+          formattingMap: formatting,
+        })
+        .then((version) => {
+          for (const sheet of sheets)
+            if (pendingSheets.current.get(sheet.sheetName) === sheet)
+              pendingSheets.current.delete(sheet.sheetName);
+          for (const [key, value] of Object.entries(formatting))
+            if (formattingChanges.current[key] === value) delete formattingChanges.current[key];
+          lastSyncError.current = false;
+          updateDraftState(version);
+        });
+      inFlightSync.current = promise;
+      try {
+        await promise;
+      } finally {
+        if (inFlightSync.current === promise) inFlightSync.current = null;
+      }
+    }
+  }, [updateDraftState]);
+
+  const finishManual = useCallback(async () => {
+    const workbook = univerRef.current?.getActiveWorkbook();
+    if (workbook?.isCellEditing() && !(await workbook.endEditingAsync(true))) {
+      throw new Error("Finish editing the selected cell first.");
+    }
+    await syncManual();
+  }, [syncManual]);
+
   const onCellChanged = useCallback(() => {
-    if (isLoadingSheet.current) return;
-    setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
+    if (isLoadingSheet.current || !sessionRef.current) return;
+    const workbook = univerRef.current?.getActiveWorkbook();
+    const sheetName = workbook?.getActiveSheet()?.getSheetName();
+    if (!workbook || !sheetName) return;
+    const { columns, rows, formulaCells } = extractRowsFromSnapshot(
+      getSheetSnapshot(workbook, workbook.save(), sheetName)
+    );
+    pendingSheets.current.set(sheetName, {
+      sheetName,
+      columns,
+      rows,
+      formulaCells,
+      rowCount: rows.length,
+      colCount: columns.length,
+    });
+    setSession((previous) => (previous ? { ...previous, isDirty: true } : null));
+    queueMicrotask(
+      () =>
+        void syncManual().catch((error) => {
+          if (lastSyncError.current) return;
+          lastSyncError.current = true;
+          addToast({
+            type: "error",
+            title: "Draft could not be stored",
+            description: api.describeEditorError(
+              error,
+              "Try saving again before closing the editor."
+            ),
+          });
+        })
+    );
+  }, [extractRowsFromSnapshot, syncManual, addToast]);
+
+  useEffect(() => {
+    const beforeClosing = (event: BeforeUnloadEvent) => {
+      if (
+        !inFlightSync.current &&
+        !pendingSheets.current.size &&
+        !univerRef.current?.getActiveWorkbook()?.isCellEditing()
+      )
+        return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeClosing);
+    return () => window.removeEventListener("beforeunload", beforeClosing);
   }, []);
 
   const applyFormatting = useCallback(
@@ -281,9 +426,9 @@ export function useExcelEditor() {
           changes[key] = { ...changes[key], ...formatting };
         }
       }
-      setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
+      onCellChanged();
     },
-    [session]
+    [session, onCellChanged]
   );
 
   const setFrozen = useCallback((rows: number, cols: number) => {
@@ -293,92 +438,63 @@ export function useExcelEditor() {
   const addRowBelow = useCallback(() => {
     if (!univerRef.current) return;
     univerRef.current.executeCommand("sheet.command.insert-row-after", { count: 1 });
-    setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
-  }, []);
+    onCellChanged();
+  }, [onCellChanged]);
 
   const deleteSelectedRows = useCallback(() => {
     if (!univerRef.current) return;
     univerRef.current.executeCommand("sheet.command.delete-rows");
-    setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
-  }, []);
+    onCellChanged();
+  }, [onCellChanged]);
 
   const addColumnRight = useCallback(() => {
     if (!univerRef.current) return;
     univerRef.current.executeCommand("sheet.command.insert-col-after", { count: 1 });
-    setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
-  }, []);
+    onCellChanged();
+  }, [onCellChanged]);
 
   const deleteSelectedColumns = useCallback(() => {
     if (!univerRef.current) return;
     univerRef.current.executeCommand("sheet.command.delete-cols");
-    setSession((prev) => (prev ? { ...prev, isDirty: true } : null));
-  }, []);
+    onCellChanged();
+  }, [onCellChanged]);
 
-  const extractRowsFromSnapshot = useCallback((sheetSnapshot: Record<string, unknown>) => {
-    const cellData = (sheetSnapshot.cellData || {}) as Record<
-      number,
-      Record<number, { v?: CellValue; f?: string } | undefined> | undefined
-    >;
-    let lastRow = 0;
-    let lastCol = -1;
-    for (const [row, cells] of Object.entries(cellData)) {
-      for (const [col, cell] of Object.entries(cells || {})) {
-        if (cell?.f || (cell?.v !== null && cell?.v !== undefined && cell.v !== "")) {
-          lastRow = Math.max(lastRow, Number(row));
-          lastCol = Math.max(lastCol, Number(col));
-        }
-      }
-    }
-
-    const columns = Array.from({ length: lastCol + 1 }, (_, col) => {
-      const header = cellData[0]?.[col]?.v;
-      return header === null || header === undefined || header === ""
-        ? `Column ${col + 1}`
-        : String(header);
-    });
-    const formulaCells: string[] = [];
-    const rows = Array.from({ length: lastRow }, (_, row) =>
-      columns.map((_, col) => {
-        const cell = cellData[row + 1]?.[col];
-        if (cell?.f) formulaCells.push(`${row}:${col}`);
-        return cell?.f ?? cell?.v ?? null;
-      })
-    );
-    return { columns, rows, formulaCells };
-  }, []);
-
-  const reloadWorkbook = useCallback(async (fileId: string, activeIndex: number) => {
-    const data = await api.openFile(fileId);
-    if (activeIndex > 0) {
-      data.sheets[activeIndex] = await api.getSheetData(fileId, data.sheets[activeIndex].sheetName);
-    }
-    formattingChanges.current = {};
-    setSession((prev) =>
-      prev?.fileId === fileId
-        ? {
-            ...prev,
-            sheets: data.sheets,
-            formattingMap: data.formattingMap || {},
-            isDirty: false,
-            changeStack: prev.changeStack.filter((change) => change.status !== "pending"),
-          }
-        : prev
-    );
-    setWorkbookVersion((version) => version + 1);
-  }, []);
+  const reloadWorkbook = useCallback(
+    async (fileId: string, activeIndex: number) => {
+      const data = await api.openDraft(fileId);
+      const index = Math.min(activeIndex, data.sheets.length - 1);
+      if (index > 0)
+        data.sheets[index] = await api.getDraftSheet(
+          fileId,
+          data.sheets[index].sheetName,
+          data.revision
+        );
+      updateDraftState(data);
+      setSession((prev) =>
+        prev?.fileId === fileId
+          ? {
+              ...prev,
+              activeSheetIndex: index,
+              sheets: data.sheets,
+              formattingMap: data.formattingMap || {},
+            }
+          : prev
+      );
+      setWorkbookVersion((version) => version + 1);
+    },
+    [updateDraftState]
+  );
 
   const submitMutationPrompt = useCallback(
     async (instruction: string) => {
       if (!session || !univerRef.current || isLoading || isSaving || isGenerating) return false;
-      if (session.isDirty || univerRef.current.getActiveWorkbook()?.isCellEditing()) {
-        setPreviewFeedback("Save your manual edits first.");
-        return false;
-      }
 
       setIsGenerating(true);
       setPreviewFeedback(null);
       try {
+        await finishManual();
         const activeSheet = session.sheets[session.activeSheetIndex];
+        const revision = draftRevision.current;
         if (!activeSheet.rows || !activeSheet.columns) {
           throw new Error("Wait for the worksheet to finish loading.");
         }
@@ -387,8 +503,7 @@ export function useExcelEditor() {
           fileId: session.fileId,
           sheetName: activeSheet.sheetName,
           userInstruction: instruction,
-          currentRows: activeSheet.rows,
-          columns: activeSheet.columns,
+          draftRevision: revision,
         });
 
         if (result.operations.length === 0) {
@@ -404,7 +519,8 @@ export function useExcelEditor() {
           targetSheet: activeSheet.sheetName,
           affectedRowCount: result.affectedRowCount,
           diffRows: result.diffRows,
-          status: "pending",
+          status: revision === draftRevision.current ? "pending" : "stale",
+          revision,
           operations: result.operations,
           operationSummary: result.operationSummary,
         };
@@ -428,61 +544,44 @@ export function useExcelEditor() {
         setIsGenerating(false);
       }
     },
-    [session, isLoading, isSaving, isGenerating]
+    [session, isLoading, isSaving, isGenerating, finishManual]
   );
 
   const acceptChange = useCallback(
     async (changeId: string) => {
       const change = session?.changeStack.find((c) => c.changeId === changeId);
       if (!session || change?.status !== "pending" || isLoading || isSaving || isGenerating) return;
-      if (session.isDirty || univerRef.current?.getActiveWorkbook()?.isCellEditing()) {
-        addToast({
-          type: "error",
-          title: "Apply failed",
-          description: "Save your manual edits first",
-        });
-        return;
-      }
-
       setIsLoading(true);
       try {
-        const targetIndex = session.sheets.findIndex(
-          (sheet) => sheet.sheetName === change.targetSheet
-        );
-        const target = session.sheets[targetIndex];
-        if (!target) return;
-
-        await api.applyMutation({
+        await finishManual();
+        const updated = await api.applyDraft({
           fileId: session.fileId,
           sheetName: change.targetSheet,
           operations: change.operations,
-          currentRows: target.rows || [],
-          columns: target.columns || [],
+          revision: change.revision,
         });
-
         setSession((prev) => {
           if (!prev || prev.fileId !== session.fileId) return prev;
           return {
             ...prev,
-            changeStack: prev.changeStack
-              .filter((item) => item.changeId === changeId || item.status !== "pending")
-              .map((item) =>
-                item.changeId === changeId
-                  ? { ...item, status: "accepted" as const, appliedAt: new Date().toISOString() }
-                  : item
-              ),
+            changeStack: prev.changeStack.map((item) =>
+              item.changeId === changeId
+                ? { ...item, status: "accepted" as const, appliedAt: new Date().toISOString() }
+                : item
+            ),
           };
         });
+        updateDraftState(updated);
         await reloadWorkbook(session.fileId, session.activeSheetIndex).catch(() => {
           addToast({
             type: "error",
             title: "Grid could not refresh",
-            description: "Your change was saved. Reopen the workbook to see it.",
+            description: "Your change is in the draft. Reopen the workbook to see it.",
           });
         });
         addToast({
           type: "success",
-          title: "Change applied",
+          title: "Change added to draft",
           description: `${change.affectedRowCount} rows updated.`,
         });
       } catch (err: unknown) {
@@ -495,7 +594,16 @@ export function useExcelEditor() {
         setIsLoading(false);
       }
     },
-    [session, addToast, reloadWorkbook, isLoading, isSaving, isGenerating]
+    [
+      session,
+      addToast,
+      reloadWorkbook,
+      isLoading,
+      isSaving,
+      isGenerating,
+      finishManual,
+      updateDraftState,
+    ]
   );
 
   const loadHistory = useCallback(async () => {
@@ -513,18 +621,22 @@ export function useExcelEditor() {
 
   const restoreBackup = useCallback(
     async (historyId: string) => {
-      if (!session || !historyId || session.isDirty || isLoading || isSaving || isGenerating)
-        return;
+      if (!session || !historyId || isLoading || isSaving || isGenerating) return;
       setIsLoading(true);
       try {
-        await api.restoreBackup(session.fileId, historyId);
+        await finishManual();
+        await api.updateDraft("restore", {
+          fileId: session.fileId,
+          historyId,
+          revision: draftRevision.current,
+        });
         await reloadWorkbook(session.fileId, session.activeSheetIndex);
         setHistory(await api.getHistory(session.fileId));
         setSelectedChangeId(null);
         setSession((prev) =>
           prev?.fileId === session.fileId ? { ...prev, changeStack: [] } : prev
         );
-        addToast({ type: "success", title: "Workbook restored" });
+        addToast({ type: "success", title: "Revision loaded into draft" });
       } catch (error) {
         addToast({
           type: "error",
@@ -535,7 +647,7 @@ export function useExcelEditor() {
         setIsLoading(false);
       }
     },
-    [session, addToast, reloadWorkbook, isLoading, isSaving, isGenerating]
+    [session, addToast, reloadWorkbook, isLoading, isSaving, isGenerating, finishManual]
   );
 
   const rejectChange = useCallback((changeId: string) => {
@@ -554,87 +666,73 @@ export function useExcelEditor() {
   }, []);
 
   const saveFile = useCallback(async () => {
-    if (!univerRef.current || !session || isSaving || isLoading || isGenerating) return;
+    if (!session || isSaving || isLoading || isGenerating) return;
     setIsSaving(true);
-
     try {
-      const workbook = univerRef.current.getActiveWorkbook();
-      if (!workbook) throw new Error("No workbook loaded");
-
-      if (workbook.isCellEditing() && !(await workbook.endEditingAsync(true))) {
-        throw new Error("Finish editing the selected cell before saving.");
-      }
-
-      const snapshot = workbook.save();
-      const sheetsForBackend = session.sheets.map((sessionSheet) => {
-        if (!sessionSheet.columns || !sessionSheet.rows) {
-          // If this sheet has not been loaded, return null columns and rows to skip modifying it in the backend
-          return {
-            sheetName: sessionSheet.sheetName,
-            rows: undefined,
-            columns: undefined,
-            rowCount: sessionSheet.rowCount,
-            colCount: sessionSheet.colCount,
-          };
-        }
-
-        const { columns, rows, formulaCells } = extractRowsFromSnapshot(
-          getSheetSnapshot(workbook, snapshot, sessionSheet.sheetName)
-        );
-
-        return {
-          sheetName: sessionSheet.sheetName,
-          rows,
-          columns,
-          rowCount: rows.length,
-          colCount: columns.length,
-          formulaCells,
-        };
-      });
-
-      await api.saveEdits({
+      await finishManual();
+      const result = await api.updateDraft("save", {
         fileId: session.fileId,
-        sheets: sheetsForBackend,
-        formattingMap: formattingChanges.current,
+        revision: draftRevision.current,
       });
-
-      await reloadWorkbook(session.fileId, session.activeSheetIndex);
+      updateDraftState(result);
+      setHistory(await api.getHistory(session.fileId));
       addToast({
         type: "success",
-        title: "Saved",
-        description: "Saved in SheetMind. Use Download copy to open it outside the app.",
+        title: result.saved ? "Workbook version saved" : "No workbook changes to save",
       });
-    } catch (err: unknown) {
+    } catch (error) {
       addToast({
         type: "error",
         title: "Save failed",
-        description: api.describeEditorError(err, "Could not save the workbook."),
+        description: api.describeEditorError(error, "Your workbook draft is still available."),
       });
     } finally {
       setIsSaving(false);
     }
-  }, [
-    session,
-    addToast,
-    extractRowsFromSnapshot,
-    reloadWorkbook,
-    isSaving,
-    isLoading,
-    isGenerating,
-  ]);
+  }, [session, isSaving, isLoading, isGenerating, finishManual, updateDraftState, addToast]);
 
-  const downloadFile = useCallback(async () => {
-    if (!session) return;
+  const discardDraft = useCallback(async () => {
+    if (!session || isSaving || isLoading || isGenerating) return;
+    setIsLoading(true);
     try {
-      await api.downloadWorkbook(session.fileId, session.filename);
+      await inFlightSync.current?.catch(() => undefined);
+      const state = await api.updateDraft("discard", {
+        fileId: session.fileId,
+        revision: draftRevision.current,
+      });
+      pendingSheets.current.clear();
+      formattingChanges.current = {};
+      updateDraftState(state);
+      setSelectedChangeId(null);
+      await reloadWorkbook(session.fileId, session.activeSheetIndex);
+      addToast({ type: "success", title: "Workbook draft discarded" });
     } catch (error) {
       addToast({
         type: "error",
-        title: "Download failed",
-        description: api.describeEditorError(error, "Could not download the workbook."),
+        title: "Discard failed",
+        description: api.describeEditorError(error, "Could not discard the workbook draft."),
       });
+    } finally {
+      setIsLoading(false);
     }
-  }, [session, addToast]);
+  }, [session, isSaving, isLoading, isGenerating, updateDraftState, reloadWorkbook, addToast]);
+
+  const downloadFile = useCallback(
+    async (draft = false) => {
+      if (!session) return;
+      try {
+        if (draft) await finishManual();
+        await api.downloadWorkbook(session.fileId, session.filename, draft);
+      } catch (error) {
+        addToast({
+          type: "error",
+          title: "Download failed",
+          description: api.describeEditorError(error, "Could not download the workbook."),
+        });
+      }
+    },
+    [session, addToast, finishManual]
+  );
 
   return {
     availableFiles,
@@ -646,6 +744,7 @@ export function useExcelEditor() {
     history,
     loadHistory,
     restoreBackup,
+    discardDraft,
     activeSheetIndex: session?.activeSheetIndex ?? 0,
     setActiveSheet,
     univerRef,

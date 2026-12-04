@@ -26,6 +26,7 @@ from routers.excel_editor_router import router as excel_editor_router
 from routers.saved_queries_router import router as saved_queries_router
 from routers.settings_router import router as settings_router
 from services.background_tasks import queue_worker, resume_pending_tasks
+from services.excel_editor_service import recover_pending_workbook_saves
 from services.llm_client import ProviderRequestError, llm_clients
 from services.logging_service import exception_location, get_logger
 from services.prompt_debug_service import prune_debug_prompts
@@ -75,6 +76,7 @@ async def lifespan(_app: FastAPI):
         logger.warning("Local API token is unset. Running in standalone development mode.")
 
     await asyncio.to_thread(prune_debug_prompts)
+    await asyncio.to_thread(recover_pending_workbook_saves)
     await resume_pending_tasks()
     worker_task = asyncio.create_task(queue_worker())
 
