@@ -104,7 +104,34 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
     const { scrollTop, containerHeight } = getScrollData();
     const stackPositionPx = parsePercentage(stackPosition, containerHeight);
     const scaleEndPositionPx = parsePercentage(scaleEndPosition, containerHeight);
-    const endElementTop = endOffsetRef.current;
+    const offsets = cardOffsetsRef.current;
+    const lastIndex = offsets.length - 1;
+    const lastPinStart = offsets[lastIndex] - stackPositionPx - itemStackDistance * lastIndex;
+    const pinEnd = Math.max(lastPinStart, endOffsetRef.current - containerHeight / 2);
+    let pinnedIndex = -1;
+    for (const [index, top] of offsets.entries()) {
+      if (scrollTop >= top - stackPositionPx - itemStackDistance * index) {
+        pinnedIndex = index;
+      }
+    }
+
+    let activeIndex = pinnedIndex;
+    const pinnedCard = cardsRef.current[pinnedIndex];
+    const nextTop = offsets[pinnedIndex + 1];
+    if (pinnedCard && nextTop !== undefined && scrollTop <= pinEnd) {
+      const pinnedTop = stackPositionPx + pinnedIndex * itemStackDistance;
+      const pinnedOffset = offsets[pinnedIndex];
+      const progress = calculateProgress(
+        scrollTop,
+        pinnedOffset - pinnedTop,
+        pinnedOffset - scaleEndPositionPx
+      );
+      const scale = 1 - progress * (1 - (baseScale + pinnedIndex * itemScale));
+      // Promote the incoming card when it first overlaps the pinned card.
+      if (nextTop - scrollTop <= pinnedTop + pinnedCard.offsetHeight * scale) {
+        activeIndex = pinnedIndex + 1;
+      }
+    }
 
     cardsRef.current.forEach((card, i) => {
       if (!card) return;
@@ -114,28 +141,13 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       const triggerStart = cardTop - stackPositionPx - itemStackDistance * i;
       const triggerEnd = cardTop - scaleEndPositionPx;
       const pinStart = cardTop - stackPositionPx - itemStackDistance * i;
-      const pinEnd = endElementTop - containerHeight / 2;
 
       const scaleProgress = calculateProgress(scrollTop, triggerStart, triggerEnd);
       const targetScale = baseScale + i * itemScale;
       const scale = 1 - scaleProgress * (1 - targetScale);
       const rotation = rotationAmount ? i * rotationAmount * scaleProgress : 0;
 
-      let blur = 0;
-      if (blurAmount) {
-        let topCardIndex = 0;
-        for (let j = 0; j < cardsRef.current.length; j++) {
-          const jCardTop = cardOffsetsRef.current[j] ?? 0;
-          const jTriggerStart = jCardTop - stackPositionPx - itemStackDistance * j;
-          if (scrollTop >= jTriggerStart) {
-            topCardIndex = j;
-          }
-        }
-        if (i < topCardIndex) {
-          const depthInStack = topCardIndex - i;
-          blur = Math.max(0, depthInStack * blurAmount);
-        }
-      }
+      const blur = Math.max(0, (activeIndex - i) * blurAmount);
 
       let translateY = 0;
       const isPinned = scrollTop >= pinStart && scrollTop <= pinEnd;
@@ -182,18 +194,8 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       }
     });
 
-    let activePinnedIndex = -1;
-    cardsRef.current.forEach((_card, i) => {
-      const cardTop = cardOffsetsRef.current[i] ?? 0;
-      const { containerHeight } = getScrollData();
-      const pinStart =
-        cardTop - parsePercentage(stackPosition, containerHeight) - itemStackDistance * i;
-      if (scrollTop >= pinStart) {
-        activePinnedIndex = i;
-      }
-    });
     cardsRef.current.forEach((card, i) => {
-      if (i === activePinnedIndex) {
+      if (i === activeIndex) {
         card.setAttribute('data-active', 'true');
       } else {
         card.removeAttribute('data-active');
@@ -287,11 +289,17 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
     cardsRef.current = cards;
     const transformsCache = lastTransformsRef.current;
 
-    // Reset all transforms before measuring to get accurate layout offsets
-    for (const card of cards) {
+    // Apply the final spacing and clear transforms before caching layout positions.
+    cards.forEach((card, index) => {
+      if (index < cards.length - 1) {
+        card.style.marginBottom = `${itemDistance}px`;
+      }
       card.style.transform = 'none';
       card.style.filter = '';
-    }
+      card.style.willChange = 'transform, filter';
+      card.style.transformOrigin = 'top center';
+      card.style.backfaceVisibility = 'hidden';
+    });
 
     // Measure and cache offsets now that transforms are cleared
     if (useWindowScroll) {
@@ -308,17 +316,6 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       cardOffsetsRef.current = cards.map((card) => card.offsetTop);
       const endEl = scrollerRef.current?.querySelector('.scroll-stack-end') as HTMLElement | null;
       endOffsetRef.current = endEl ? endEl.offsetTop : 0;
-    }
-
-    // Apply base styles after measuring
-    for (let i = 0; i < cards.length; i++) {
-      const card = cards[i];
-      if (i < cards.length - 1) {
-        card.style.marginBottom = `${itemDistance}px`;
-      }
-      card.style.willChange = 'transform, filter';
-      card.style.transformOrigin = 'top center';
-      card.style.backfaceVisibility = 'hidden';
     }
 
     setupLenis();

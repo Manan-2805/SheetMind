@@ -1,5 +1,9 @@
 # AI changes
 
+- Use the final Sheet Spark brand on the web and desktop, including the desktop installer icons. Keep the landing-page feature-card blur throughout the stack.
+- Keep the landing-page dashboard sparkline mounted when its mockup updates.
+- Share the SheetMind wordmark icon between the landing page and documentation. Bring the next feature card to the foreground when it starts overlapping the current card.
+
 ## Desktop packages and public downloads
 
 - Fixed native Windows Make argument passing, included only the backend executable in installer resources, and gave Linux and Windows artifacts platform-specific names.

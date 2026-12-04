@@ -24,27 +24,22 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { Link } from 'react-router-dom';
+import CircularGallery from '@/components/common/CircularGallery';
+import ClickSpark from '@/components/common/ClickSpark';
+import { LogoMark } from '@/components/common/LogoMark';
+import ScrollStack, { ScrollStackItem } from '@/components/common/ScrollStack';
+import BorderTrail from '@/components/ui/BorderTrail';
+
 const GithubIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
     <path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0 1 12 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z" />
   </svg>
 );
 
-import { Link } from 'react-router-dom';
-import CircularGallery from '@/components/common/CircularGallery';
-import ClickSpark from '@/components/common/ClickSpark';
-import ScrollStack, { ScrollStackItem } from '@/components/common/ScrollStack';
-import BorderTrail from '@/components/ui/BorderTrail';
-
 // ─────────────────────────────────────────────
 // Shared primitives
 // ─────────────────────────────────────────────
-
-const LogoMark = ({ className = 'w-8 h-8' }: { className?: string }) => (
-  <svg viewBox="0 0 256 256" fill="#ffffff" className={className}>
-    <path d="M 0 128 C 70.692 128 128 185.308 128 256 L 64 256 C 64 220.654 35.346 192 0 192 Z M 256 192 C 220.654 192 192 220.654 192 256 L 128 256 C 128 185.308 185.308 128 256 128 Z M 128 0 C 128 70.692 70.692 128 0 128 L 0 64 C 35.346 64 64 35.346 64 0 Z M 192 0 C 192 35.346 220.654 64 256 64 L 256 128 C 185.308 128 128 70.692 128 0 Z" />
-  </svg>
-);
 
 interface DownloadLinkProps {
   label?: string;
@@ -537,6 +532,30 @@ function ChartMockup() {
 // Mockup 4: KPI Dashboard
 // ─────────────────────────────────────────────
 
+function Sparkline({ data }: { data: number[] }) {
+  const max = Math.max(...data);
+  const w = 60;
+  const h = 24;
+  const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - (v / max) * h}`).join(' ');
+  return (
+    <svg width={w} height={h} className="overflow-visible">
+      <polyline
+        points={pts}
+        fill="none"
+        stroke="#8B5CF6"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+      <circle
+        cx={((data.length - 1) / (data.length - 1)) * w}
+        cy={h - (data[data.length - 1] / max) * h}
+        r={2.5}
+        fill="#8B5CF6"
+      />
+    </svg>
+  );
+}
+
 function DashboardMockup() {
   const kpis = [
     { label: 'Total Revenue', value: '$1.24M', change: '+18%', up: true },
@@ -546,30 +565,6 @@ function DashboardMockup() {
   ];
 
   const miniSparkData = [30, 45, 35, 60, 55, 80, 72, 90, 85, 95];
-
-  function Sparkline({ data }: { data: number[] }) {
-    const max = Math.max(...data);
-    const w = 60;
-    const h = 24;
-    const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - (v / max) * h}`).join(' ');
-    return (
-      <svg width={w} height={h} className="overflow-visible">
-        <polyline
-          points={pts}
-          fill="none"
-          stroke="#8B5CF6"
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-        />
-        <circle
-          cx={((data.length - 1) / (data.length - 1)) * w}
-          cy={h - (data[data.length - 1] / max) * h}
-          r={2.5}
-          fill="#8B5CF6"
-        />
-      </svg>
-    );
-  }
 
   const savedQueries = ['Q1 Revenue by Product', 'Churn by Region', 'Top Customers'];
   const [activeQ, setActiveQ] = useState(0);
@@ -978,8 +973,8 @@ export default function LandingPage() {
             className="w-[calc(100%-2rem)] sm:w-full max-w-4xl rounded-full border border-white/10 bg-black/40 backdrop-blur-xl px-6 h-12 flex items-center justify-between pointer-events-auto"
           >
             <div className="flex items-center">
-              <Link to="/">
-                <LogoMark className="w-6 h-6 text-white" />
+              <Link to="/" aria-label="SheetMind home">
+                <LogoMark className="w-6 h-6" />
               </Link>
             </div>
 
@@ -1157,9 +1152,6 @@ export default function LandingPage() {
         >
           <div className="max-w-6xl mx-auto px-6 h-full flex items-center justify-between text-xs text-white/70">
             <div className="flex items-center gap-4">
-              <svg viewBox="0 0 384 512" fill="currentColor" className="w-3.5 h-3.5 text-white">
-                <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
-              </svg>
               <span className="font-bold text-white">SheetMind</span>
               {['File', 'Edit', 'View', 'Go', 'Window', 'Help'].map((menu, i) => (
                 <span
@@ -1198,7 +1190,7 @@ export default function LandingPage() {
                   }}
                 />
                 <div className="text-center z-10 px-4">
-                  <LogoMark className="w-16 h-16 text-white mx-auto opacity-70 mb-4 animate-pulse" />
+                  <LogoMark className="w-16 h-16 mx-auto opacity-70 mb-4 animate-pulse" />
                   <span className="text-sm font-semibold uppercase tracking-widest text-white/50">
                     SheetMind Interface Mockup
                   </span>

@@ -29,7 +29,7 @@
         },
         "mac": {
             "target": "dmg",
-            "icon": "assets/icon.png"
+            "icon": "assets/icon.icns"
         },
         "linux": {
             "target": "AppImage",
@@ -39,6 +39,8 @@
         "nsis": {
             "oneClick": true,
             "allowToChangeInstallationDirectory": false,
+            "installerIcon": "assets/icon.ico",
+            "uninstallerIcon": "assets/icon.ico",
             "createDesktopShortcut": true,
             "createStartMenuShortcut": true,
             "shortcutName": "SheetMind"
