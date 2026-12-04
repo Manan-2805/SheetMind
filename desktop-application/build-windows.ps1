@@ -1,8 +1,8 @@
 # SheetMind Desktop Application Builder for Windows
-# Usage: .\build-windows.ps1 [-Version "1.0.0"]
+# Usage: .\build-windows.ps1 [-Version "0.1.0"]
 
 param(
-    [string]$Version = $(if ($env:SHEETMIND_BUILD_VERSION) { $env:SHEETMIND_BUILD_VERSION } else { "1.0.0" }),
+    [string]$Version = $(if ($env:SHEETMIND_BUILD_VERSION) { $env:SHEETMIND_BUILD_VERSION } else { "0.1.0" }),
     [switch]$Clean = $false
 )
 

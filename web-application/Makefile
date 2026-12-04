@@ -3,7 +3,7 @@
 COMPOSE ?= docker compose
 UV ?= uv
 NPM ?= npm
-VERSION ?= 1.0.0
+VERSION ?= 0.1.0
 ENV_FILES = $(if $(wildcard .env.local),--env-file .env.local) --env-file .env
 DEV = $(COMPOSE) $(ENV_FILES) -f docker-compose.yml
 PROD = $(DEV) -f docker-compose.prod.yml

@@ -1,4 +1,5 @@
 name: Package SheetMind Desktop App
+run-name: Desktop ${{ inputs.version || github.ref_name }} on ${{ inputs.runner_label || inputs.platform || 'GitHub-hosted runners' }}
 
 on:
   push:
@@ -8,12 +9,15 @@ on:
       version:
         description: Desktop version to build
         required: true
-        default: '1.0.0'
+        default: '0.1.0'
       platform:
         description: Installers to build
         type: choice
         default: all
         options: [all, linux, windows, macos-arm64, macos-x64]
+      runner_label:
+        description: Optional label for an isolated one-job Linux or Windows runner
+        type: string
 
 permissions:
   contents: read
@@ -34,6 +38,7 @@ jobs:
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
           REQUESTED_PLATFORM: ${{ inputs.platform || 'all' }}
+          RUNNER_LABEL: ${{ inputs.runner_label }}
           TARGETS: >-
             [
               {"os":"ubuntu-22.04","platform":"linux","arch":"x64","extension":"AppImage"},
@@ -52,11 +57,18 @@ jobs:
             echo "Use a version such as 1.2.3." >&2
             exit 1
           fi
+          if [[ -n "$RUNNER_LABEL" ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main || ! "$REQUESTED_PLATFORM" =~ ^(linux|windows)$ ||
+              ! "$RUNNER_LABEL" =~ ^sheetmind-${REQUESTED_PLATFORM}-[0-9a-f]{16}$ ]]; then
+              echo "Dispatch on main and use a one-job runner label matching the Linux or Windows target." >&2
+              exit 1
+            fi
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" '
+          matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" --arg label "$RUNNER_LABEL" '
             {include: map(select(
               $platform == "all" or .platform == $platform or (.platform + "-" + .arch) == $platform
-            ))}
+            ) | if $label == "" then . else .os = $label end)}
             | select(.include | length > 0)
           ' <<< "$TARGETS")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -89,13 +101,15 @@ jobs:
           python-version: '3.11'
       - uses: astral-sh/setup-uv@v5
       - name: Install Linux build tools
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && inputs.runner_label == ''
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y patchelf xvfb
       - name: Build installer
         shell: bash
         run: make "desktop-build-$PLATFORM" POWERSHELL=pwsh
       - name: Smoke-test Linux AppImage
         if: runner.os == 'Linux'
+        env:
+          SHEETMIND_SMOKE_NO_SANDBOX: ${{ inputs.runner_label != '' && '1' || '0' }}
         run: xvfb-run -a node desktop-application/scripts/smoke_appimage.mjs desktop-application/electron/dist/*.AppImage
       - uses: actions/upload-artifact@v4
         with:

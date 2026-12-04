@@ -1,6 +1,6 @@
 {
     "name": "sheetmind",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "description": "SheetMind - AI-powered excel and data companion",
     "main": "main.js",
     "scripts": {

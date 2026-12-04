@@ -4,7 +4,7 @@ UV ?= uv
 NPM ?= npm
 NODE ?= node
 POWERSHELL ?= powershell.exe
-VERSION ?= 1.0.0
+VERSION ?= 0.1.0
 API_PORT ?= 8000
 PREVIEW_PORT ?= 4173
 PREVIEW_BUILD ?= --build
@@ -42,7 +42,7 @@ help:
 		'  lint / format-check / typecheck / check' \
 		'  pylint / doctor           Run additional backend or React diagnostics' \
 		'  build                     Build the frontend into frontend/dist' \
-		'  package [VERSION=1.0.0]   Build the native installer into electron/dist' \
+		'  package [VERSION=0.1.0]   Build the native installer into electron/dist' \
 		'  build-linux / build-macos / build-windows  Build on the corresponding host OS'
 
 setup: setup-backend setup-frontend setup-electron

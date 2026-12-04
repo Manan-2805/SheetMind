@@ -20,7 +20,7 @@ help:
 		'  make web                 Start the web development stack in Docker' \
 		'  make web-preview         Start the website demo in one container' \
 		'  make web-restart         Reload .env and restart the development stack' \
-		'  make web-stage-downloads VERSION=1.0.0    Serve local desktop installers through the website' \
+		'  make web-stage-downloads VERSION=0.1.0    Serve local desktop installers through the website' \
 		'  make web-logs / web-stop Follow logs or stop the development stack' \
 		'  make web-build / web-prod Build production images or start production' \
 		'  make web-prod-restart     Reload .env and restart the production stack' \
