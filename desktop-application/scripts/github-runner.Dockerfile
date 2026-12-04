@@ -6,7 +6,7 @@ ARG RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install --no-install-recommends -y \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
         build-essential ca-certificates curl git libasound2 libatk-bridge2.0-0 libcurl4 \
         libgbm1 libgtk-3-0 libicu70 libkrb5-3 liblttng-ust1 libnss3 libssl3 \
         patchelf python3 tk xauth xvfb xz-utils zlib1g

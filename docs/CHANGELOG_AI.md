@@ -90,3 +90,4 @@
 - Allow the Windows Actions runner to fetch Nuitka's DLL scanner without a prompt. Support individual platforms in manual packaging runs so a fix can be verified independently.
 - Use the macOS 26 ARM runner and allow an individual macOS architecture to be retried after a runner cancellation.
 - Set desktop build defaults to the pre-1.0 version `0.1.0` and support manual packaging on isolated one-job runners. Add a Linux runner launcher that dispatches a trusted `main` build.
+- Install runner image prerequisites noninteractively so the Docker build completes without a time-zone prompt.
