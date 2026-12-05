@@ -53,7 +53,9 @@ export function useToastState(): ToastContextValue {
   useEffect(() => {
     const map = timers.current;
     return () => {
-      map.forEach((t) => clearTimeout(t));
+      map.forEach((timer) => {
+        clearTimeout(timer);
+      });
     };
   }, []);
 

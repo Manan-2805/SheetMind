@@ -11,8 +11,9 @@ interface EditorAIPanelProps {
   onSelectChange: (id: string | null) => void;
   onAcceptChange: (id: string) => void;
   onRejectChange: (id: string) => void;
-  onSubmitPrompt: (prompt: string) => void;
+  onSubmitPrompt: (prompt: string) => Promise<boolean>;
   isGenerating: boolean;
+  previewFeedback: string | null;
   disabled: boolean;
   activeSheetName: string;
 }
@@ -25,6 +26,7 @@ export function EditorAIPanel({
   onRejectChange,
   onSubmitPrompt,
   isGenerating,
+  previewFeedback,
   disabled,
   activeSheetName,
 }: EditorAIPanelProps) {
@@ -35,18 +37,19 @@ export function EditorAIPanel({
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!prompt.trim() || isGenerating || disabled) return;
-    onSubmitPrompt(prompt);
-    setPrompt("");
+    void onSubmitPrompt(prompt.trim()).then((ready) => {
+      if (ready) setPrompt((current) => (current === prompt ? "" : current));
+    });
   };
 
   const suggestions = [
-    "Remove duplicate rows",
+    "Delete rows where column A is blank",
     "Fill empty cells in column B with 0",
     "Add a TotalPrice column = Quantity * UnitPrice",
   ];
 
   return (
-    <div className="flex flex-col h-full bg-bg-base overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden">
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Change Stack */}
         <EditorChangeStack
@@ -65,11 +68,12 @@ export function EditorAIPanel({
           ) : selectedChange ? (
             <EditorDiffTable
               change={selectedChange}
+              disabled={disabled}
               onAccept={() => onAcceptChange(selectedChange.changeId)}
               onReject={() => onRejectChange(selectedChange.changeId)}
               onContinue={() => onSelectChange(null)}
-              onRestore={() => {
-                onSubmitPrompt(selectedChange.promptText);
+              onPreviewAgain={() => {
+                setPrompt(selectedChange.promptText);
                 onSelectChange(null);
               }}
             />
@@ -92,6 +96,9 @@ export function EditorAIPanel({
       {/* Bottom: Prompt Input Bar */}
       <div className="border-t border-border-default p-3 bg-bg-elevated/30">
         <div className="max-w-4xl mx-auto flex flex-col gap-2">
+          {previewFeedback && (
+            <output className="text-sm text-text-secondary">{previewFeedback}</output>
+          )}
           <div className="flex items-center gap-2">
             <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[9px] font-bold text-accent border border-accent/20 uppercase tracking-tight">
               Editing: {activeSheetName}

@@ -81,7 +81,13 @@ export type MutationOperation =
   | { type: "row_add"; rows: Record<string, CellValue>[] }
   | { type: "column_add"; column: string; value?: MutationExpression; filters?: MutationFilter[] }
   | { type: "column_delete"; column: string }
-  | { type: "formula_injection"; column: string; template: string; filters?: MutationFilter[] };
+  | {
+      type: "formula_injection";
+      column?: string | null;
+      cell?: string | null;
+      template: string;
+      filters?: MutationFilter[];
+    };
 
 export interface DiffRow {
   rowIndex: number;
@@ -98,10 +104,11 @@ export interface PendingChange {
   targetSheet: string;
   affectedRowCount: number;
   diffRows: DiffRow[]; // ALL changed rows, no limit
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "stale";
   appliedAt?: string; // ISO timestamp, set on accept
   operations: MutationOperation[];
   operationSummary: string;
+  revision: string;
 }
 
 export interface EditorSession {
@@ -111,7 +118,8 @@ export interface EditorSession {
   sheets: SheetData[];
   formattingMap: CellFormattingMap;
   changeStack: PendingChange[]; // all changes this session, all statuses
-  isDirty: boolean; // true if formatting changes not yet saved
+  isDirty: boolean;
+  hasDraft: boolean;
   frozenRows: number; // 0 = none
   frozenCols: number; // 0 = none
 }

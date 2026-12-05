@@ -1,472 +1,325 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  Edit2,
-  Folder,
-  FolderOpen,
-  Search,
-  Star,
-  Trash2,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, Edit2, Search, Star, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { deleteSession, getSessions, updateSession } from "@/api/chatApi";
+import {
+  type ChatSearchResults,
+  deleteSession,
+  getSessions,
+  searchChatHistory,
+  updateSession,
+} from "@/api/chatApi";
 import { SkeletonText } from "@/components/skeletons/SkeletonText";
 import { Drawer } from "@/components/ui/Drawer";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ChatSession } from "@/types/ChatMessage";
-import { formatRelativeTime, isToday, isWithinLastWeek, isYesterday } from "@/utils/formatDate";
+import { formatAbsoluteDateTime, isToday, isWithinLastWeek, isYesterday } from "@/utils/formatDate";
 
 interface HistoryDrawerProps {
   open: boolean;
   onClose: () => void;
   activeSessionId: string | null;
-  onSelectSession: (id: string) => void;
+  onSelectSession: (id: string, focus?: string) => void;
+  onSessionChanged: () => void;
 }
 
-type DateGroup = "Today" | "Yesterday" | "Last 7 days" | "Older";
-
-function groupSessions(sessions: ChatSession[]): Record<DateGroup, ChatSession[]> {
-  const groups: Record<DateGroup, ChatSession[]> = {
-    Today: [],
-    Yesterday: [],
-    "Last 7 days": [],
-    Older: [],
-  };
-  for (const s of sessions) {
-    if (isToday(s.updated_at)) groups.Today.push(s);
-    else if (isYesterday(s.updated_at)) groups.Yesterday.push(s);
-    else if (isWithinLastWeek(s.updated_at)) groups["Last 7 days"].push(s);
-    else groups.Older.push(s);
-  }
-  return groups;
+function historyGroup(session: ChatSession): string {
+  if (session.is_favorite) return "Favorites";
+  if (isToday(session.updated_at)) return "Today";
+  if (isYesterday(session.updated_at)) return "Yesterday";
+  return isWithinLastWeek(session.updated_at) ? "Last 7 days" : "Older";
 }
+
+const groups = ["Favorites", "Today", "Yesterday", "Last 7 days", "Older"];
 
 export function HistoryDrawer({
   open,
   onClose,
   activeSessionId,
   onSelectSession,
+  onSessionChanged,
 }: HistoryDrawerProps) {
   const navigate = useNavigate();
+  const { confirmAction, promptText } = useAppDialog();
   const { addToast } = useToast();
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [sessions, setSessions] = useState<ChatSession[] | null>(null);
   const [search, setSearch] = useState("");
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [isFavoritesExpanded, setIsFavoritesExpanded] = useState(true);
+  const [favoritesOpen, setFavoritesOpen] = useState(true);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (!open) return;
-    setIsLoading(true);
-    try {
-      const data = await getSessions();
-      setSessions(data);
-    } catch (err: unknown) {
-      const e = err as { message?: string };
-      addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setIsLoading(false);
-    }
+    let current = true;
+    void getSessions()
+      .then((data) => {
+        if (current) setSessions(data);
+      })
+      .catch((error: { message?: string }) => {
+        if (current) {
+          setSessions([]);
+          addToast({
+            type: "error",
+            title: "Could not load chat history",
+            description: error.message,
+          });
+        }
+      });
+    return () => {
+      current = false;
+    };
   }, [open, addToast]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const changeSession = async (
+    session: ChatSession,
+    changes: { is_favorite?: boolean; title?: string }
+  ) => {
+    try {
+      const updated = await updateSession(session.id, changes);
+      setSessions(
+        (current) => current?.map((item) => (item.id === updated.id ? updated : item)) ?? null
+      );
+      onSessionChanged();
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Could not update conversation",
+        description: (error as { message?: string }).message,
+      });
+    }
+  };
 
-  const filtered = sessions.filter((s) => s.title.toLowerCase().includes(search.toLowerCase()));
-  const favorites = filtered.filter((s) => s.is_favorite);
-  const nonFavorites = filtered.filter((s) => !s.is_favorite);
-  const groups = groupSessions(nonFavorites);
-  const ORDER: DateGroup[] = ["Today", "Yesterday", "Last 7 days", "Older"];
+  const removeSession = async (session: ChatSession) => {
+    const confirmed = await confirmAction({
+      title: "Delete conversation",
+      description: `“${session.title}” and all its messages and charts will be deleted.`,
+      confirmLabel: "Delete conversation",
+    });
+    if (!confirmed) return;
+    try {
+      await deleteSession(session.id);
+      setSessions((current) => current?.filter((item) => item.id !== session.id) ?? null);
+      onSessionChanged();
+      if (session.id === activeSessionId) navigate("/", { replace: true });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Could not delete conversation",
+        description: (error as { message?: string }).message,
+      });
+    }
+  };
+
+  const renameSession = async (session: ChatSession) => {
+    const title = await promptText({
+      title: "Rename conversation",
+      description: "Choose how this conversation appears in chat history.",
+      label: "Conversation name",
+      initialValue: session.title,
+      confirmLabel: "Save name",
+    });
+    if (title && title !== session.title) await changeSession(session, { title });
+  };
+
+  const visible = sessions;
+  const query = search.trim();
+  const [matches, setMatches] = useState<{
+    query: string;
+    data?: ChatSearchResults;
+    error?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open || !query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchChatHistory(query, controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) setMatches({ query, data });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setMatches({ query, error: true });
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
+
+  const current = matches?.query === query ? matches : null;
+  const openMatch = (sessionId: string, messageId?: string) => {
+    onSelectSession(sessionId, messageId);
+    onClose();
+  };
 
   return (
     <Drawer open={open} onClose={onClose} title="Chat history">
-      <div className="flex h-full flex-col">
-        <div className="border-b border-border-subtle px-4 py-3">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-panel-heading text-primary">Chat history</h2>
-            <button
-              type="button"
-              aria-label="Close history"
-              className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover"
-              onClick={onClose}
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="relative">
-            <Search
-              size={13}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2"
-              style={{ color: "var(--color-text-tertiary)" }}
-            />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search sessions..."
-              aria-label="Search chat history"
-              className="w-full rounded-md py-1.5 pl-7 pr-2 text-body outline-none"
-              style={{
-                backgroundColor: "var(--color-bg-hover)",
-                border: "1px solid var(--color-border-subtle)",
-                color: "var(--color-text-primary)",
-              }}
-            />
-          </div>
+      <div className="border-b border-border-subtle px-4 py-3">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-panel-heading text-primary">Chat history</h2>
+          <button
+            type="button"
+            aria-label="Close history"
+            className="desktop-list-action"
+            onClick={onClose}
+          >
+            <X size={16} />
+          </button>
         </div>
-
-        <div className="flex-1 overflow-y-auto scrollbar-thin py-2">
-          {isLoading ? (
-            <div className="flex flex-col gap-1 px-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <SkeletonText key={i} height="36px" className="rounded-lg" />
-              ))}
-            </div>
-          ) : filtered.length === 0 ? (
-            <p className="px-4 py-3 text-body text-text-secondary">
-              {search.trim() ? "No conversations match your search." : "No conversations yet."}
+        <div className="relative">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search titles and questions"
+            maxLength={120}
+            aria-label="Search chat history"
+            className="desktop-field w-full pl-8"
+          />
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto p-3 scrollbar-thin">
+        {query ? (
+          !current ? (
+            <output className="desktop-list-meta">Searching…</output>
+          ) : current.error ? (
+            <p role="alert" className="desktop-list-meta">
+              Chat history search is unavailable.
             </p>
           ) : (
-            <>
-              {favorites.length > 0 && (
-                <div className="mb-4 px-2">
-                  <div
-                    className="flex items-center justify-between rounded-lg px-2.5 py-2 cursor-pointer transition-all duration-200 border border-white/5 backdrop-blur-md"
-                    style={{
-                      backgroundColor: "rgba(255, 255, 255, 0.03)",
-                    }}
-                    onClick={() => setIsFavoritesExpanded(!isFavoritesExpanded)}
-                  >
-                    <div className="flex items-center gap-2">
-                      {isFavoritesExpanded ? (
-                        <FolderOpen size={14} style={{ color: "var(--color-accent)" }} />
-                      ) : (
-                        <Folder size={14} style={{ color: "var(--color-accent)" }} />
-                      )}
-                      <span
-                        className="text-body font-medium"
-                        style={{ color: "var(--color-text-primary)" }}
-                      >
-                        Favorites
-                      </span>
-                      <span
-                        className="rounded-full px-1.5 py-0.25 text-[10px] font-semibold"
-                        style={{
-                          backgroundColor: "rgba(255, 255, 255, 0.08)",
-                          color: "var(--color-text-secondary)",
-                        }}
-                      >
-                        {favorites.length}
-                      </span>
-                    </div>
-                    <div>
-                      {isFavoritesExpanded ? (
-                        <ChevronDown size={14} style={{ color: "var(--color-text-tertiary)" }} />
-                      ) : (
-                        <ChevronRight size={14} style={{ color: "var(--color-text-tertiary)" }} />
-                      )}
-                    </div>
-                  </div>
-
-                  {isFavoritesExpanded && (
-                    <div className="mt-1 flex flex-col gap-0.5 pl-1.5 border-l border-white/[0.04] ml-3.5">
-                      {favorites.map((session) => {
-                        const isActive = session.id === activeSessionId;
-                        const isHovered = hoveredId === session.id;
-                        return (
-                          <div
-                            key={session.id}
-                            className="group flex items-center rounded-md"
-                            style={{
-                              height: 36,
-                              backgroundColor: isActive
-                                ? "var(--color-bg-active)"
-                                : isHovered
-                                  ? "var(--color-bg-hover)"
-                                  : "transparent",
-                              cursor: "pointer",
-                            }}
-                            onMouseEnter={() => setHoveredId(session.id)}
-                            onMouseLeave={() => setHoveredId(null)}
-                            onClick={() => {
-                              onSelectSession(session.id);
-                              onClose();
-                            }}
-                          >
-                            <span
-                              className="flex-1 truncate px-2 text-body"
-                              style={{
-                                color: isActive
-                                  ? "var(--color-text-primary)"
-                                  : "var(--color-text-secondary)",
-                              }}
-                            >
-                              {session.title}
-                            </span>
-                            {isHovered ? (
-                              <div className="flex shrink-0 items-center gap-0.5 pr-1">
-                                <button
-                                  className="rounded p-1 transition-colors duration-[120ms]"
-                                  style={{
-                                    color: session.is_favorite
-                                      ? "var(--color-accent)"
-                                      : "var(--color-text-tertiary)",
-                                  }}
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    try {
-                                      const updated = await updateSession(session.id, {
-                                        is_favorite: !session.is_favorite,
-                                      });
-                                      setSessions((prev) =>
-                                        prev.map((s) => (s.id === session.id ? updated : s))
-                                      );
-                                    } catch {
-                                      addToast({
-                                        type: "error",
-                                        title: "Error",
-                                        description: "Failed to update favorite status",
-                                      });
-                                    }
-                                  }}
-                                  aria-label="Star session"
-                                >
-                                  <Star
-                                    size={12}
-                                    fill={session.is_favorite ? "currentColor" : "none"}
-                                  />
-                                </button>
-                                <button
-                                  className="rounded p-1 transition-colors duration-[120ms]"
-                                  style={{ color: "var(--color-text-tertiary)" }}
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    const newTitle = prompt(
-                                      "Enter new title for session:",
-                                      session.title
-                                    );
-                                    if (newTitle && newTitle !== session.title) {
-                                      try {
-                                        const updated = await updateSession(session.id, {
-                                          title: newTitle,
-                                        });
-                                        setSessions((prev) =>
-                                          prev.map((s) => (s.id === session.id ? updated : s))
-                                        );
-                                      } catch {
-                                        addToast({
-                                          type: "error",
-                                          title: "Error",
-                                          description: "Failed to rename session",
-                                        });
-                                      }
-                                    }
-                                  }}
-                                  aria-label="Rename session"
-                                >
-                                  <Edit2 size={12} />
-                                </button>
-                                <button
-                                  className="rounded p-1 transition-colors duration-[120ms]"
-                                  style={{ color: "var(--color-text-tertiary)" }}
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    if (confirm("Are you sure you want to delete this session?")) {
-                                      try {
-                                        await deleteSession(session.id);
-                                        setSessions((prev) =>
-                                          prev.filter((s) => s.id !== session.id)
-                                        );
-                                        if (activeSessionId === session.id) {
-                                          navigate("/", { replace: true });
-                                        }
-                                      } catch {
-                                        addToast({
-                                          type: "error",
-                                          title: "Error",
-                                          description: "Failed to delete session",
-                                        });
-                                      }
-                                    }
-                                  }}
-                                  aria-label="Delete session"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            ) : (
-                              <span
-                                className="shrink-0 pr-2 text-ui-label"
-                                style={{ color: "var(--color-text-tertiary)" }}
-                              >
-                                {formatRelativeTime(session.updated_at)}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {ORDER.map((group) => {
-                const items = groups[group];
-                if (!items.length) return null;
-                return (
-                  <div key={group} className="mb-2">
-                    <p
-                      className="px-3 py-1 text-ui-label uppercase"
-                      style={{ color: "var(--color-text-tertiary)" }}
+            <div className="grid gap-4">
+              <section aria-label="Conversations">
+                <h3 className="desktop-list-meta mb-1">Conversations</h3>
+                {current.data?.conversations.length ? (
+                  current.data.conversations.map((session) => (
+                    <button
+                      type="button"
+                      className="desktop-list-row mb-1 w-full text-left"
+                      key={session.id}
+                      onClick={() => openMatch(session.id)}
                     >
-                      {group}
-                    </p>
-                    {items.map((session) => {
-                      const isActive = session.id === activeSessionId;
-                      const isHovered = hoveredId === session.id;
-                      return (
-                        <div
-                          key={session.id}
-                          className="group flex items-center rounded-md mx-1"
-                          style={{
-                            height: 36,
-                            backgroundColor: isActive
-                              ? "var(--color-bg-active)"
-                              : isHovered
-                                ? "var(--color-bg-hover)"
-                                : "transparent",
-                            cursor: "pointer",
-                          }}
-                          onMouseEnter={() => setHoveredId(session.id)}
-                          onMouseLeave={() => setHoveredId(null)}
+                      {session.title}
+                    </button>
+                  ))
+                ) : (
+                  <p className="desktop-list-meta">No matching titles.</p>
+                )}
+              </section>
+              <section aria-label="Questions">
+                <h3 className="desktop-list-meta mb-1">Questions</h3>
+                {current.data?.questions.length ? (
+                  current.data.questions.map((question) => (
+                    <button
+                      type="button"
+                      className="desktop-list-row mb-1 w-full text-left"
+                      key={question.message_id}
+                      onClick={() => openMatch(question.session_id, question.message_id)}
+                    >
+                      <span className="min-w-0 break-words">
+                        {question.excerpt}{" "}
+                        <span className="text-text-secondary">({question.title})</span>
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="desktop-list-meta">No matching questions.</p>
+                )}
+              </section>
+            </div>
+          )
+        ) : !visible ? (
+          <SkeletonText height="40px" className="rounded-lg" />
+        ) : visible.length === 0 ? (
+          <p className="desktop-list-meta">
+            {search.trim() ? "No conversations match your search." : "No conversations yet."}
+          </p>
+        ) : (
+          groups.map((group) => {
+            const entries = visible.filter((session) => historyGroup(session) === group);
+            if (!entries.length) return null;
+            const favorites = group === "Favorites";
+            return (
+              <section key={group} aria-label={group} className="mb-3">
+                {favorites ? (
+                  <button
+                    type="button"
+                    className="desktop-list-action mb-1 flex items-center gap-1.5"
+                    aria-expanded={favoritesOpen}
+                    onClick={() => setFavoritesOpen((open) => !open)}
+                  >
+                    {favoritesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    Favorites ({entries.length})
+                  </button>
+                ) : (
+                  <h3 className="desktop-list-meta mb-1 px-2">{group}</h3>
+                )}
+                {(!favorites || favoritesOpen) && (
+                  <ul className="grid gap-1.5">
+                    {entries.map((session) => (
+                      <li
+                        key={session.id}
+                        className="desktop-list-row"
+                        data-selected={activeSessionId === session.id}
+                      >
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          aria-current={activeSessionId === session.id}
                           onClick={() => {
                             onSelectSession(session.id);
                             onClose();
                           }}
                         >
-                          <span
-                            className="flex-1 truncate px-2 text-body"
-                            style={{
-                              color: isActive
-                                ? "var(--color-text-primary)"
-                                : "var(--color-text-secondary)",
-                            }}
-                          >
+                          <span className="desktop-list-title block" title={session.title}>
                             {session.title}
                           </span>
-                          {isHovered ? (
-                            <div className="flex shrink-0 items-center gap-0.5 pr-1">
-                              <button
-                                className="rounded p-1 transition-colors duration-[120ms]"
-                                style={{
-                                  color: session.is_favorite
-                                    ? "var(--color-accent)"
-                                    : "var(--color-text-tertiary)",
-                                }}
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  try {
-                                    const updated = await updateSession(session.id, {
-                                      is_favorite: !session.is_favorite,
-                                    });
-                                    setSessions((prev) =>
-                                      prev.map((s) => (s.id === session.id ? updated : s))
-                                    );
-                                  } catch {
-                                    addToast({
-                                      type: "error",
-                                      title: "Error",
-                                      description: "Failed to update favorite status",
-                                    });
-                                  }
-                                }}
-                                aria-label="Star session"
-                              >
-                                <Star
-                                  size={12}
-                                  fill={session.is_favorite ? "currentColor" : "none"}
-                                />
-                              </button>
-                              <button
-                                className="rounded p-1 transition-colors duration-[120ms]"
-                                style={{ color: "var(--color-text-tertiary)" }}
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  const newTitle = prompt(
-                                    "Enter new title for session:",
-                                    session.title
-                                  );
-                                  if (newTitle && newTitle !== session.title) {
-                                    try {
-                                      const updated = await updateSession(session.id, {
-                                        title: newTitle,
-                                      });
-                                      setSessions((prev) =>
-                                        prev.map((s) => (s.id === session.id ? updated : s))
-                                      );
-                                    } catch {
-                                      addToast({
-                                        type: "error",
-                                        title: "Error",
-                                        description: "Failed to rename session",
-                                      });
-                                    }
-                                  }
-                                }}
-                                aria-label="Rename session"
-                              >
-                                <Edit2 size={12} />
-                              </button>
-                              <button
-                                className="rounded p-1 transition-colors duration-[120ms]"
-                                style={{ color: "var(--color-text-tertiary)" }}
-                                onClick={async (e) => {
-                                  e.stopPropagation();
-                                  if (confirm("Are you sure you want to delete this session?")) {
-                                    try {
-                                      await deleteSession(session.id);
-                                      setSessions((prev) =>
-                                        prev.filter((s) => s.id !== session.id)
-                                      );
-                                      if (activeSessionId === session.id) {
-                                        navigate("/", { replace: true });
-                                      }
-                                    } catch {
-                                      addToast({
-                                        type: "error",
-                                        title: "Error",
-                                        description: "Failed to delete session",
-                                      });
-                                    }
-                                  }
-                                }}
-                                aria-label="Delete session"
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            </div>
-                          ) : (
-                            <span
-                              className="shrink-0 pr-2 text-ui-label"
-                              style={{ color: "var(--color-text-tertiary)" }}
-                            >
-                              {formatRelativeTime(session.updated_at)}
-                            </span>
-                          )}
+                          <time
+                            className="desktop-list-meta block whitespace-nowrap"
+                            dateTime={session.updated_at}
+                          >
+                            {formatAbsoluteDateTime(session.updated_at)}
+                          </time>
+                        </button>
+                        <div className="desktop-list-actions gap-0">
+                          <button
+                            type="button"
+                            className="desktop-list-action px-1"
+                            aria-label={session.is_favorite ? "Unstar session" : "Star session"}
+                            onClick={() =>
+                              void changeSession(session, { is_favorite: !session.is_favorite })
+                            }
+                          >
+                            <Star size={13} fill={session.is_favorite ? "currentColor" : "none"} />
+                          </button>
+                          <button
+                            type="button"
+                            className="desktop-list-action px-1"
+                            aria-label="Rename session"
+                            onClick={() => void renameSession(session)}
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="desktop-list-action px-1"
+                            aria-label="Delete session"
+                            onClick={() => void removeSession(session)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </>
-          )}
-        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })
+        )}
       </div>
     </Drawer>
   );

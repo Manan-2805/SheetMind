@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -20,12 +20,12 @@ import {
 } from "@/api/dataSourcesApi";
 import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { SkeletonTable } from "@/components/skeletons/SkeletonTable";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
 import type { DataSource, DataSourcePreview, ExcelSheet } from "@/types/DataSource";
-import { formatAbsoluteDate, formatFileSize } from "@/utils/formatDate";
+import { formatAbsoluteDateTime, formatFileSize } from "@/utils/formatDate";
 
 interface UploadingFile {
   name: string;
@@ -33,6 +33,8 @@ interface UploadingFile {
 }
 
 export function DataSourcesPage() {
+  const fieldId = useId();
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [sources, setSources] = useState<DataSource[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -43,7 +45,6 @@ export function DataSourcesPage() {
   const [previewSheet, setPreviewSheet] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<DataSourcePreview | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -84,11 +85,12 @@ export function DataSourcesPage() {
 
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (
-      !window.confirm(`Are you sure you want to delete the ${selectedIds.length} selected files?`)
-    ) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: "Delete selected files",
+      description: `Permanently delete ${selectedIds.length} selected file(s) and their imported sheets.`,
+      confirmLabel: "Delete selected files",
+    });
+    if (!confirmed) return;
 
     setIsBulkDeleting(true);
     let successCount = 0;
@@ -163,7 +165,7 @@ export function DataSourcesPage() {
 
     // Filter to supported extensions
     const filteredFiles = fileArr.filter((file) => {
-      const ext = "." + file.name.split(".").pop()?.toLowerCase();
+      const ext = `.${file.name.split(".").pop()?.toLowerCase()}`;
       return supportedExtensions.includes(ext);
     });
 
@@ -240,17 +242,21 @@ export function DataSourcesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (source: DataSource) => {
+    const confirmed = await confirmAction({
+      title: "Delete data source",
+      description: `“${source.original_filename}” and all its imported sheets will be deleted.`,
+      confirmLabel: "Delete file",
+    });
+    if (!confirmed) return;
     try {
-      await deleteDataSource(deleteId);
-      setSources((prev) => prev.filter((s) => s.id !== deleteId));
+      await deleteDataSource(source.id);
+      setSources((prev) => prev.filter((s) => s.id !== source.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== source.id));
       addToast({ type: "success", title: "Deleted" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -320,10 +326,7 @@ export function DataSourcesPage() {
     : null;
 
   return (
-    <div
-      className="flex h-full flex-col overflow-hidden"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col overflow-hidden">
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col overflow-hidden px-6 py-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -382,6 +385,7 @@ export function DataSourcesPage() {
             />
             {(dateFrom || dateTo) && (
               <button
+                type="button"
                 onClick={() => {
                   setDateFrom("");
                   setDateTo("");
@@ -399,6 +403,7 @@ export function DataSourcesPage() {
 
             {selectedIds.length > 0 && (
               <button
+                type="button"
                 onClick={handleBulkDelete}
                 disabled={isBulkDeleting}
                 className="flex h-10 items-center gap-2 rounded-lg bg-destructive px-4 text-body-em text-white shadow-lg shadow-destructive/20 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
@@ -408,6 +413,7 @@ export function DataSourcesPage() {
             )}
 
             <button
+              type="button"
               onClick={() => setIsUploadModalOpen(true)}
               className="flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-body-em text-white shadow-lg shadow-accent/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
@@ -459,13 +465,7 @@ export function DataSourcesPage() {
         {isLoading ? (
           <SkeletonTable />
         ) : filteredSources.length === 0 ? (
-          <div
-            className="rounded-xl py-16 text-center"
-            style={{
-              backgroundColor: "var(--color-bg-elevated)",
-              border: "1px solid var(--color-border-default)",
-            }}
-          >
+          <div className="desktop-glass rounded-xl py-16 text-center">
             <p className="text-body" style={{ color: "var(--color-text-tertiary)" }}>
               {searchQuery
                 ? "No matching data sources found."
@@ -473,19 +473,10 @@ export function DataSourcesPage() {
             </p>
           </div>
         ) : (
-          <div
-            className="flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl"
-            style={{
-              border: "1px solid var(--color-border-default)",
-              backgroundColor: "var(--color-bg-elevated)",
-            }}
-          >
+          <div className="desktop-glass flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl">
             <table className="w-full border-collapse sticky-header">
               <thead>
-                <tr
-                  className="sticky top-0 z-10"
-                  style={{ backgroundColor: "var(--color-bg-hover)" }}
-                >
+                <tr className="desktop-overlay sticky top-0 z-10">
                   <th
                     className="px-4 py-3 text-left w-12"
                     style={{ borderBottom: "1px solid var(--color-border-default)" }}
@@ -551,22 +542,22 @@ export function DataSourcesPage() {
                   return (
                     <Fragment key={src.id}>
                       <tr
-                        className="group cursor-pointer"
-                        onClick={() => toggleExpand(src.id)}
+                        className="desktop-table-row group cursor-pointer"
+                        data-selected={selectedIds.includes(src.id)}
+                        onClick={(event) => {
+                          if (
+                            !(event.target instanceof Element) ||
+                            !event.target.closest("td:first-child")
+                          ) {
+                            toggleExpand(src.id);
+                          }
+                        }}
                         style={{
                           height: 48,
                           borderBottom: "1px solid var(--color-border-subtle)",
                         }}
-                        onMouseEnter={(e) => {
-                          (e.currentTarget as HTMLTableRowElement).style.backgroundColor =
-                            "var(--color-bg-hover)";
-                        }}
-                        onMouseLeave={(e) => {
-                          (e.currentTarget as HTMLTableRowElement).style.backgroundColor =
-                            "transparent";
-                        }}
                       >
-                        <td className="px-4 py-2 w-12" onClick={(e) => e.stopPropagation()}>
+                        <td className="px-4 py-2 w-12">
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(src.id)}
@@ -583,6 +574,7 @@ export function DataSourcesPage() {
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-2">
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 toggleExpand(src.id);
@@ -594,7 +586,7 @@ export function DataSourcesPage() {
                               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </button>
                             <span
-                              className="text-body truncate"
+                              className="desktop-list-title"
                               style={{ color: "var(--color-text-primary)", maxWidth: 220 }}
                             >
                               {src.original_filename}
@@ -644,13 +636,14 @@ export function DataSourcesPage() {
                           className="px-4 py-2 text-body"
                           style={{ color: "var(--color-text-secondary)" }}
                         >
-                          {formatAbsoluteDate(src.uploaded_at)}
+                          {formatAbsoluteDateTime(src.uploaded_at)}
                         </td>
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]">
                             {src.status === "completed" && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openPreview(src.id);
@@ -669,6 +662,7 @@ export function DataSourcesPage() {
                                   <Eye size={13} /> Preview
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     navigate(`/excel-editor?fileId=${src.id}`);
@@ -689,9 +683,10 @@ export function DataSourcesPage() {
                               </>
                             )}
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setDeleteId(src.id);
+                                void handleDelete(src);
                               }}
                               className="flex items-center gap-1 text-ui-label transition-colors duration-[120ms]"
                               style={{ color: "var(--color-text-tertiary)" }}
@@ -746,6 +741,7 @@ export function DataSourcesPage() {
                             <td className="px-4 py-2" />
                             <td className="px-4 py-2">
                               <button
+                                type="button"
                                 onClick={() => openPreview(src.id, sheet.sheet_name)}
                                 className="flex items-center gap-1 text-ui-label transition-colors duration-[120ms]"
                                 style={{ color: "var(--color-text-tertiary)" }}
@@ -783,10 +779,7 @@ export function DataSourcesPage() {
       >
         <DialogContent
           className="sm:max-w-[500px]"
-          style={{
-            backgroundColor: "var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-          }}
+          style={{ border: "1px solid var(--color-border-default)" }}
         >
           <DialogHeader>
             <DialogTitle style={{ color: "var(--color-text-primary)" }}>
@@ -801,6 +794,7 @@ export function DataSourcesPage() {
           >
             {(["files", "folder", "url"] as const).map((tab) => (
               <button
+                type="button"
                 key={tab}
                 onClick={() => setUploadTab(tab)}
                 className="flex-1 rounded-lg py-2 text-xs font-semibold capitalize transition-all"
@@ -817,6 +811,7 @@ export function DataSourcesPage() {
           </div>
 
           {uploadTab === "files" && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: The browse button supplies the keyboard alternative to dropping files.
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -827,7 +822,6 @@ export function DataSourcesPage() {
                 handleDrop(e);
                 setIsUploadModalOpen(false);
               }}
-              onClick={() => fileInputRef.current?.click()}
               className="flex cursor-pointer flex-col items-center justify-center rounded-xl py-12 transition-all duration-[120ms]"
               style={{
                 border: `2px dashed ${isDragging ? "var(--color-accent)" : "var(--color-border-default)"}`,
@@ -854,6 +848,13 @@ export function DataSourcesPage() {
               <p className="text-ui-label mt-2" style={{ color: "var(--color-text-tertiary)" }}>
                 .xlsx and .csv supported
               </p>
+              <button
+                type="button"
+                className="mt-2 rounded px-3 py-1 text-body-em"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Browse files
+              </button>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -871,6 +872,7 @@ export function DataSourcesPage() {
           )}
 
           {uploadTab === "folder" && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: The browse button supplies the keyboard alternative to dropping files.
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -881,7 +883,6 @@ export function DataSourcesPage() {
                 handleDrop(e);
                 setIsUploadModalOpen(false);
               }}
-              onClick={() => folderInputRef.current?.click()}
               className="flex cursor-pointer flex-col items-center justify-center rounded-xl py-12 transition-all duration-[120ms]"
               style={{
                 border: `2px dashed ${isDragging ? "var(--color-accent)" : "var(--color-border-default)"}`,
@@ -908,6 +909,13 @@ export function DataSourcesPage() {
               <p className="text-ui-label mt-2" style={{ color: "var(--color-text-tertiary)" }}>
                 Supported files will be filtered and imported
               </p>
+              <button
+                type="button"
+                className="mt-2 rounded px-3 py-1 text-body-em"
+                onClick={() => folderInputRef.current?.click()}
+              >
+                Browse folders
+              </button>
               <input
                 ref={folderInputRef}
                 type="file"
@@ -930,10 +938,15 @@ export function DataSourcesPage() {
           {uploadTab === "url" && (
             <div className="flex flex-col gap-4 py-4">
               <div className="flex flex-col gap-2">
-                <label className="text-ui-label" style={{ color: "var(--color-text-secondary)" }}>
+                <label
+                  htmlFor={`${fieldId}-file-url`}
+                  className="text-ui-label"
+                  style={{ color: "var(--color-text-secondary)" }}
+                >
                   FILE URL
                 </label>
                 <input
+                  id={`${fieldId}-file-url`}
                   type="text"
                   placeholder="https://example.com/dataset.xlsx"
                   value={urlInput}
@@ -947,6 +960,7 @@ export function DataSourcesPage() {
                 />
               </div>
               <button
+                type="button"
                 onClick={handleUrlUpload}
                 disabled={isUrlUploading || !urlInput.trim()}
                 className="w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition-all active:scale-[0.99]"
@@ -968,11 +982,7 @@ export function DataSourcesPage() {
       <Dialog open={previewId !== null} onOpenChange={(o) => !o && setPreviewId(null)}>
         <DialogContent
           className="max-w-[95vw] w-[95vw] max-h-[95vh] h-[95vh] flex flex-col p-6"
-          style={{
-            backgroundColor: "var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-            color: "var(--color-text-primary)",
-          }}
+          style={{ border: "1px solid var(--color-border-default)" }}
         >
           <DialogHeader className="flex-none flex flex-row items-center justify-between gap-4">
             <div>
@@ -982,6 +992,7 @@ export function DataSourcesPage() {
               <div className="mt-2 flex flex-wrap gap-2">
                 {previewSource?.sheets.map((s) => (
                   <button
+                    type="button"
                     key={s.sheet_name}
                     onClick={() => openPreview(previewSource.id, s.sheet_name)}
                     className={`rounded-full px-3 py-1 text-xs font-medium transition-all ${
@@ -998,6 +1009,7 @@ export function DataSourcesPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => previewSource && navigate(`/excel-editor?fileId=${previewSource.id}`)}
               className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
@@ -1023,17 +1035,6 @@ export function DataSourcesPage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => !o && setDeleteId(null)}
-        title="Delete data source"
-        description="This will permanently remove the file and all its sheets. This action cannot be undone."
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
     </div>
   );
 }

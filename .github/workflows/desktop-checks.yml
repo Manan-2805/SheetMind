@@ -1,11 +1,14 @@
-name: Desktop checks
+name: Repository checks
 
 on:
   pull_request:
-    paths:
-      - 'desktop-application/**'
-      - 'Makefile'
-      - '.github/workflows/desktop-checks.yml'
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      preview_version:
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -31,17 +34,76 @@ jobs:
           python-version: '3.11'
       - uses: astral-sh/setup-uv@v5
       - run: make desktop-setup-backend desktop-setup-frontend
-      - name: Backend tests and Ruff
-        working-directory: desktop-application/backend
+      - name: Use isolated desktop data
         run: |
-          export SHEETMIND_DATA_DIR="$RUNNER_TEMP/sheetmind-data"
-          export MPLCONFIGDIR="$RUNNER_TEMP/sheetmind-matplotlib"
-          uv run --locked --no-sync python -B -m unittest discover -s tests -v
-          uv run --locked --no-sync ruff check .
-          uv run --locked --no-sync ruff format --check .
-          uv run --locked --no-sync ruff check --config pyproject.toml ../scripts/smoke_preview.py
-      - run: make desktop-typecheck desktop-build
+          echo "SHEETMIND_DATA_DIR=$RUNNER_TEMP/sheetmind-data" >> "$GITHUB_ENV"
+          echo "MPLCONFIGDIR=$RUNNER_TEMP/sheetmind-matplotlib" >> "$GITHUB_ENV"
+      - run: make desktop-check desktop-build
+      - name: Lint the preview smoke test
+        working-directory: desktop-application/backend
+        run: uv run --locked --no-sync ruff check --config pyproject.toml ../scripts/smoke_preview.py
       - run: make desktop-preview
       - name: Verify Docker preview
         working-directory: desktop-application
         run: docker compose -p sheetmind-desktop-preview -f compose.preview.yml exec -T preview python -B - < scripts/smoke_preview.py
+      - name: Export the verified desktop preview
+        if: inputs.preview_version != ''
+        working-directory: desktop-application
+        shell: bash
+        env:
+          VERSION: ${{ inputs.preview_version }}
+        run: |
+          source=$(docker compose -p sheetmind-desktop-preview -f compose.preview.yml config --images)
+          image="sheetmind-desktop-preview:$VERSION"
+          docker image tag "$source" "$image"
+          docker image save "$image" | gzip -n > "$RUNNER_TEMP/SheetMind-$VERSION-desktop-preview-linux-amd64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview_version != ''
+        with:
+          name: sheetmind-preview-desktop
+          path: ${{ runner.temp }}/SheetMind-${{ inputs.preview_version }}-desktop-preview-linux-amd64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-application/frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v5
+      - run: make web-setup-local web-check web-build-ui
+      - name: Build and verify the web preview
+        if: inputs.preview_version != ''
+        run: |
+          make web-preview
+          curl --fail --silent --show-error http://127.0.0.1:8000/nginx-health
+          curl --fail --silent --show-error http://127.0.0.1:8000/docs | grep -F 'SheetMind'
+      - name: Export the verified web preview
+        if: inputs.preview_version != ''
+        working-directory: web-application
+        shell: bash
+        env:
+          COMPOSE_DISABLE_ENV_FILE: '1'
+          VERSION: ${{ inputs.preview_version }}
+        run: |
+          source=$(docker compose -p sheetmind-web-preview -f compose.preview.yml config --images)
+          image="sheetmind-web-preview:$VERSION"
+          docker image tag "$source" "$image"
+          docker image save "$image" | gzip -n > "$RUNNER_TEMP/SheetMind-$VERSION-web-preview-linux-amd64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview_version != ''
+        with:
+          name: sheetmind-preview-web
+          path: ${{ runner.temp }}/SheetMind-${{ inputs.preview_version }}-web-preview-linux-amd64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

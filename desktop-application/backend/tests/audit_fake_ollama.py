@@ -18,7 +18,9 @@ def models():
 def generate(body: dict):
     """Answer the audit prompts without calling an external service."""
     prompt = body["prompt"]
-    if "primary edit type" in prompt:
+    if "primary edit type" in body.get("system", ""):
+        if not isinstance(body.get("format"), dict):
+            raise HTTPException(400, "Expected a JSON schema for the edit plan.")
         content = {
             "operation_type": "value_update",
             "operations": [

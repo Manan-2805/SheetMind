@@ -1,17 +1,17 @@
 import { SkeletonText } from "./SkeletonText";
 
-const COLUMN_WIDTHS = ["25%", "15%", "20%", "15%", "25%"];
+const COLUMNS = { name: "25%", type: "15%", size: "20%", status: "15%", date: "25%" };
 
 export function SkeletonRow() {
   return (
-    <tr aria-hidden="true">
-      {COLUMN_WIDTHS.map((w, i) => (
+    <tr>
+      {Object.entries(COLUMNS).map(([column, width]) => (
         <td
-          key={i}
+          key={column}
           className="px-3 py-2"
           style={{ borderBottom: "1px solid var(--color-border-subtle)" }}
         >
-          <SkeletonText width={w} height="13px" />
+          <SkeletonText width={width} height="13px" />
         </td>
       ))}
     </tr>

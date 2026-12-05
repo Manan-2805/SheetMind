@@ -5,9 +5,11 @@ import {
   createSession,
   deleteMessageBranch,
   editMessage,
-  getMessages,
+  getChatMessagePage,
+  getChatSources,
   getSessions,
   regenerateMessage,
+  saveChatSources,
   sendMessage,
 } from "@/api/chatApi";
 import { useToast } from "@/hooks/useToast";
@@ -21,13 +23,21 @@ export function useChat() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sourceSheetIds, setSourceSheetIds] = useState<string[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
+  const [previousCursor, setPreviousCursor] = useState<string | null>(null);
+  const [hasNewerMessages, setHasNewerMessages] = useState(false);
+  const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
+  const olderRequest = useRef<AbortController | null>(null);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendFailure, setSendFailure] = useState<{
     sessionId: string | null;
     message: string;
+    retry: () => Promise<void>;
   } | null>(null);
   const [followups, setFollowups] = useState<string[]>([]);
   const [sqlRetryStatus, setSqlRetryStatus] = useState<{
@@ -38,7 +48,14 @@ export function useChat() {
 
   const pendingRequest = useRef<AbortController | null>(null);
   const stopGeneration = useCallback(() => pendingRequest.current?.abort(), []);
-  useEffect(() => () => pendingRequest.current?.abort(), []);
+  useEffect(
+    () => () => {
+      pendingRequest.current?.abort();
+      historyRequest.current?.abort();
+      olderRequest.current?.abort();
+    },
+    []
+  );
 
   const activeSessionIdRef = useRef<string | null>(null);
 
@@ -92,20 +109,39 @@ export function useChat() {
   }, [addToast]);
 
   const selectSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, focus?: string) => {
+      historyRequest.current?.abort();
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+      setIsLoadingOlder(false);
+      const request = new AbortController();
+      historyRequest.current = request;
+      setPreviousCursor(null);
+      setHasNewerMessages(false);
+      setFocusedMessageId(focus ?? null);
+      activeSessionIdRef.current = sessionId;
       setActiveSessionId(sessionId);
+      setSourceSheetIds(null);
       setMessages([]);
       setIsLoadingMessages(true);
       try {
-        const data = await getMessages(sessionId);
-        setMessages(data);
-        const lastMsg = data[data.length - 1];
+        const [data, sources] = await Promise.all([
+          getChatMessagePage(sessionId, { focus, signal: request.signal }),
+          getChatSources(sessionId),
+        ]);
+        if (request.signal.aborted || activeSessionIdRef.current !== sessionId) return;
+        setMessages(data.messages);
+        setPreviousCursor(data.previous_cursor);
+        setHasNewerMessages(data.has_newer);
+        setSourceSheetIds(sources);
+        const lastMsg = data.messages.at(-1);
         if (lastMsg?.role === "assistant" && lastMsg.followups) {
           setFollowups(lastMsg.followups);
         } else {
           setFollowups([]);
         }
       } catch (err: unknown) {
+        if (request.signal.aborted) return;
         const e = err as { message?: string };
         addToast({
           type: "error",
@@ -113,34 +149,106 @@ export function useChat() {
           description: e?.message ?? "Failed to load messages",
         });
       } finally {
-        setIsLoadingMessages(false);
+        if (!request.signal.aborted && activeSessionIdRef.current === sessionId)
+          setIsLoadingMessages(false);
       }
     },
     [addToast]
   );
 
+  const loadOlderMessages = useCallback(async () => {
+    if (!activeSessionId || !previousCursor || olderRequest.current || isLoadingMessages)
+      return false;
+    const request = new AbortController();
+    olderRequest.current = request;
+    setIsLoadingOlder(true);
+    try {
+      const page = await getChatMessagePage(activeSessionId, {
+        before: previousCursor,
+        signal: request.signal,
+      });
+      if (request.signal.aborted || activeSessionIdRef.current !== activeSessionId) return false;
+      setMessages((current) => {
+        const existing = new Set(current.map((message) => message.id));
+        return [...page.messages.filter((message) => !existing.has(message.id)), ...current];
+      });
+      setPreviousCursor(page.previous_cursor);
+      return true;
+    } catch {
+      if (!request.signal.aborted)
+        addToast({ type: "error", title: "Could not load older messages" });
+      return false;
+    } finally {
+      if (olderRequest.current === request) {
+        olderRequest.current = null;
+        setIsLoadingOlder(false);
+      }
+    }
+  }, [activeSessionId, previousCursor, isLoadingMessages, addToast]);
+
   const startNewChat = useCallback(() => {
+    historyRequest.current?.abort();
+    olderRequest.current?.abort();
+    olderRequest.current = null;
+    setIsLoadingOlder(false);
+    setPreviousCursor(null);
+    setHasNewerMessages(false);
+    setFocusedMessageId(null);
+    activeSessionIdRef.current = null;
     setActiveSessionId(null);
+    setSourceSheetIds(null);
+    setIsLoadingMessages(false);
+    setSendFailure(null);
     setMessages([]);
     setFollowups([]);
   }, []);
 
+  const updateChatSources = useCallback(
+    async (ids: string[]) => {
+      try {
+        const saved = activeSessionId ? await saveChatSources(activeSessionId, ids) : ids;
+        if (activeSessionIdRef.current === activeSessionId) setSourceSheetIds(saved);
+      } catch (error) {
+        const message = (error as { message?: string })?.message;
+        addToast({ type: "error", title: "Could not save chat sources", description: message });
+        throw error;
+      }
+    },
+    [activeSessionId, addToast]
+  );
+
   const sendChatMessage = useCallback(
-    async (content: string, referencedFiles: string[] = []) => {
+    async (
+      content: string,
+      referencedFiles: string[] = [],
+      initialSources?: string[],
+      attempt?: { sessionId: string | null; messageId: string }
+    ): Promise<void> => {
       if (pendingRequest.current) return;
       const controller = new AbortController();
       pendingRequest.current = controller;
       setIsSending(true);
       setSendFailure(null);
-      let sessionId = activeSessionId;
+      const messageId = attempt?.messageId ?? `msg-${crypto.randomUUID().replaceAll("-", "")}-u`;
+      let sessionId = attempt?.sessionId ?? activeSessionId;
       let isNewSession = false;
+      const retry = () =>
+        sendChatMessage(content, referencedFiles, initialSources, { sessionId, messageId });
 
       if (!sessionId) {
         try {
-          const session = await createSession(controller.signal);
-          setSessions((prev) => [session, ...prev]);
+          const session = await createSession(controller.signal, initialSources);
+          setSessions((prev) => [
+            {
+              ...session,
+              title: content.trim().replace(/\s+/g, " ").slice(0, 100) || session.title,
+            },
+            ...prev,
+          ]);
           sessionId = session.id;
+          activeSessionIdRef.current = sessionId;
           setActiveSessionId(sessionId);
+          setSourceSheetIds(initialSources ?? null);
           isNewSession = true;
         } catch (err: unknown) {
           const e = err as { message?: string };
@@ -148,6 +256,7 @@ export function useChat() {
             setSendFailure({
               sessionId: null,
               message: e?.message ?? "Could not start a conversation.",
+              retry,
             });
           }
           pendingRequest.current = null;
@@ -157,7 +266,7 @@ export function useChat() {
       }
 
       const userMessage: ChatMessage = {
-        id: `optimistic-user-${Date.now()}`,
+        id: messageId,
         session_id: sessionId,
         role: "user",
         content,
@@ -175,18 +284,31 @@ export function useChat() {
         parent_user_message_id: userMessage.id,
       };
 
-      setMessages((prev) => [...prev, userMessage, typingMessage]);
+      setMessages((prev) =>
+        prev.some((message) => message.id === messageId)
+          ? [...prev, typingMessage]
+          : [...prev, userMessage, typingMessage]
+      );
       setSqlRetryStatus(null);
       if (isNewSession) {
         navigate(`/${sessionId}`, { replace: true });
       }
 
       try {
-        const response = await sendMessage(sessionId, content, referencedFiles, controller.signal);
+        if (!isNewSession && sourceSheetIds === null && initialSources !== undefined) {
+          setSourceSheetIds(await saveChatSources(sessionId, initialSources));
+        }
+        const response = await sendMessage(
+          sessionId,
+          content,
+          referencedFiles,
+          controller.signal,
+          messageId
+        );
         setSqlRetryStatus(null);
         setMessages((prev) => {
           const updated = prev
-            .filter((m) => m.id !== TYPING_ID)
+            .filter((m) => m.id !== TYPING_ID && m.id !== response.id)
             .map((m) => {
               if (m.id === userMessage.id && response.parent_user_message_id) {
                 return { ...m, id: response.parent_user_message_id };
@@ -214,18 +336,33 @@ export function useChat() {
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
         const e = err as { message?: string };
         if (!controller.signal.aborted) {
-          setSendFailure({ sessionId, message: e?.message ?? "Could not send the message." });
+          setSendFailure({
+            sessionId,
+            message: e?.message ?? "Could not send the message.",
+            retry,
+          });
         }
         // The server saves the user's question before generating its answer.
-        const data = await getMessages(sessionId).catch(() => null);
-        if (data?.length && activeSessionIdRef.current === sessionId) setMessages(data);
+        const data = await getChatMessagePage(sessionId).catch(() => null);
+        if (data && activeSessionIdRef.current === sessionId) {
+          setMessages(data.messages);
+          setPreviousCursor(data.previous_cursor);
+          setHasNewerMessages(false);
+        }
       } finally {
         pendingRequest.current = null;
         setIsSending(false);
       }
     },
-    [activeSessionId, navigate]
+    [activeSessionId, navigate, sourceSheetIds]
   );
+
+  const applyResponseTitle = useCallback(({ session_id, session_title }: ChatMessage) => {
+    if (!session_title) return;
+    setSessions((previous) =>
+      previous.map((item) => (item.id === session_id ? { ...item, title: session_title } : item))
+    );
+  }, []);
 
   const deleteMessageBranchHandler = useCallback(
     async (messageId: string) => {
@@ -246,8 +383,10 @@ export function useChat() {
   );
 
   const editMessageHandler = useCallback(
-    async (messageId: string, content: string, referencedFiles: string[]) => {
+    async (messageId: string, content: string, referencedFiles: string[]): Promise<void> => {
       if (!activeSessionId || pendingRequest.current) return;
+      const targetMsg = messages.find((m) => m.id === messageId);
+      if (!targetMsg) return;
       const controller = new AbortController();
       pendingRequest.current = controller;
       setSendFailure(null);
@@ -262,9 +401,6 @@ export function useChat() {
         parent_user_message_id: messageId,
       };
 
-      const targetMsg = messages.find((m) => m.id === messageId);
-      if (!targetMsg) return;
-
       // Optimistically update: delete everything after targetMsg time and add typing
       setMessages((prev) => [
         ...prev.filter((m) => m.created_at < targetMsg.created_at),
@@ -272,7 +408,6 @@ export function useChat() {
           ...targetMsg,
           content,
           referenced_files: referencedFiles,
-          created_at: new Date().toISOString(),
         },
         typingMessage,
       ]);
@@ -303,26 +438,35 @@ export function useChat() {
         if (response.followups) {
           setFollowups(response.followups);
         }
+        applyResponseTitle(response);
       } catch (err: unknown) {
         const e = err as { message?: string };
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
         if (!controller.signal.aborted) {
-          setSendFailure({ sessionId: activeSessionId, message: e.message ?? "Failed to edit" });
+          setSendFailure({
+            sessionId: activeSessionId,
+            message: e.message ?? "Failed to edit",
+            retry: () => editMessageHandler(messageId, content, referencedFiles),
+          });
         }
         // Re-load to sync state
-        const data = await getMessages(activeSessionId).catch(() => null);
-        if (data && activeSessionIdRef.current === activeSessionId) setMessages(data);
+        const data = await getChatMessagePage(activeSessionId).catch(() => null);
+        if (data && activeSessionIdRef.current === activeSessionId) {
+          setMessages(data.messages);
+          setPreviousCursor(data.previous_cursor);
+          setHasNewerMessages(false);
+        }
       } finally {
         pendingRequest.current = null;
         setSqlRetryStatus(null);
         setIsSending(false);
       }
     },
-    [activeSessionId, messages]
+    [activeSessionId, messages, applyResponseTitle]
   );
 
   const regenerateResponseHandler = useCallback(
-    async (msg: ChatMessage, reason: string, instruction: string) => {
+    async (msg: ChatMessage, reason: string, instruction: string): Promise<void> => {
       if (!activeSessionId || pendingRequest.current) return;
 
       // Find the actual user message that this assistant message belongs to
@@ -362,6 +506,7 @@ export function useChat() {
         if (response.followups) {
           setFollowups(response.followups);
         }
+        applyResponseTitle(response);
       } catch (err: unknown) {
         const e = err as { message?: string };
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID));
@@ -369,6 +514,7 @@ export function useChat() {
           setSendFailure({
             sessionId: activeSessionId,
             message: e.message ?? "Failed to regenerate",
+            retry: () => regenerateResponseHandler(msg, reason, instruction),
           });
         }
       } finally {
@@ -377,7 +523,7 @@ export function useChat() {
         setIsSending(false);
       }
     },
-    [activeSessionId]
+    [activeSessionId, applyResponseTitle]
   );
 
   return {
@@ -386,8 +532,15 @@ export function useChat() {
     messages,
     isLoadingSessions,
     isLoadingMessages,
+    hasOlderMessages: Boolean(previousCursor),
+    hasNewerMessages,
+    isLoadingOlder,
+    focusedMessageId,
+    loadOlderMessages,
     isSending,
     stopGeneration,
+    sourceSheetIds,
+    updateChatSources,
     loadSessions,
     selectSession,
     startNewChat,
@@ -401,5 +554,6 @@ export function useChat() {
     setFollowups,
     sqlRetryStatus,
     sendError: sendFailure?.sessionId === activeSessionId ? sendFailure.message : null,
+    retrySend: sendFailure?.sessionId === activeSessionId ? sendFailure.retry : undefined,
   };
 }

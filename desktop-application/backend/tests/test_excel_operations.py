@@ -7,7 +7,7 @@ import pandas as pd
 from pydantic import TypeAdapter, ValidationError
 
 from schemas.excel_operations import MutationOperation
-from services.excel_mutation_service import dry_run_mutation
+from services.excel_mutation_service import dry_run_mutation, missing_formula_calculation
 
 
 class ExcelOperationsTests(TestCase):
@@ -62,6 +62,31 @@ class ExcelOperationsTests(TestCase):
         diff, result = dry_run_mutation(self.frame, self.adapter.validate_python([operation]))
         self.assertEqual(result.num.tolist(), ["=A2", "=A3"])
         self.assertTrue(all(row["isFormula"] for row in diff))
+
+    def test_single_cell_formula_can_follow_a_column_update(self):
+        """Place a total below the existing data without filling the whole column."""
+        operations = self.adapter.validate_python(
+            [
+                {
+                    "type": "value_update",
+                    "column": "num",
+                    "value": {"op": "add", "args": [{"col": "num"}, {"const": 1}]},
+                },
+                {"type": "formula_injection", "cell": "B4", "template": "=SUM(B2:B3)"},
+            ]
+        )
+        diff, result = dry_run_mutation(self.frame, operations)
+        self.assertEqual(result.num.tolist(), [5, 3, "=SUM(B2:B3)"])
+        self.assertEqual([row["rowIndex"] for row in diff if row["isFormula"]], [2])
+
+    def test_address_without_a_formula_calculation_needs_clarification(self):
+        """Ask about the named cell only when the calculation is absent."""
+        self.assertEqual(
+            missing_formula_calculation("Put a formula in cell d8."), "What should D8 calculate?"
+        )
+        self.assertIsNone(
+            missing_formula_calculation("Put a formula in D8 to sum the updated prices.")
+        )
 
     def test_unknown_columns_and_bad_expression(self):
         with self.assertRaisesRegex(ValueError, "Unknown column"):

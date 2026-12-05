@@ -23,11 +23,11 @@ import {
 import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonQueryCard } from "@/components/skeletons/SkeletonQueryCard";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ResultTable } from "@/types/ChatMessage";
 import type { SavedQuery } from "@/types/SavedQuery";
-import { formatAbsoluteDate } from "@/utils/formatDate";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface RunResult {
   id: string;
@@ -38,6 +38,7 @@ interface RunResult {
 }
 
 export function SavedQueriesPage() {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [queries, setQueries] = useState<SavedQuery[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -47,7 +48,6 @@ export function SavedQueriesPage() {
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState("");
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [activeResult, setActiveResult] = useState<RunResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -121,17 +121,20 @@ export function SavedQueriesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (query: SavedQuery) => {
+    const confirmed = await confirmAction({
+      title: "Delete saved query",
+      description: "The saved query will be permanently removed.",
+      confirmLabel: "Delete saved query",
+    });
+    if (!confirmed) return;
     try {
-      await deleteSavedQuery(deleteId);
-      setQueries((prev) => prev.filter((q) => q.id !== deleteId));
+      await deleteSavedQuery(query.id);
+      setQueries((prev) => prev.filter((q) => q.id !== query.id));
       addToast({ type: "success", title: "Deleted", description: "Saved query removed" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -178,16 +181,13 @@ export function SavedQueriesPage() {
   };
 
   return (
-    <div
-      className="flex h-full flex-col lg:flex-row overflow-hidden"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col lg:flex-row overflow-hidden">
       {/* Left Panel: Filters and List */}
       <div
-        className={`h-[350px] lg:h-full flex-shrink-0 flex flex-col overflow-y-auto scrollbar-thin transition-all duration-300 ${
+        className={`h-[350px] lg:h-full shrink-0 min-w-0 flex flex-col overflow-x-hidden overflow-y-auto scrollbar-thin transition-all duration-300 ${
           isSidebarCollapsed
             ? "w-0 lg:w-0 overflow-hidden border-none"
-            : "w-full lg:w-[400px] xl:w-[450px]"
+            : "w-full lg:w-[min(42%,400px)] xl:w-[min(42%,450px)]"
         }`}
         style={{
           borderRight: isSidebarCollapsed ? "none" : "1px solid var(--color-border-default)",
@@ -195,14 +195,7 @@ export function SavedQueriesPage() {
         }}
       >
         <div className="p-6">
-          <div
-            className="mb-6 rounded-2xl p-5"
-            style={{
-              background:
-                "linear-gradient(135deg, var(--color-bg-elevated) 0%, var(--color-bg-base) 100%)",
-              border: "1px solid var(--color-border-default)",
-            }}
-          >
+          <div className="desktop-glass mb-4 rounded-2xl p-4">
             <div className="flex flex-col gap-4">
               <div className="flex items-start justify-between">
                 <div>
@@ -217,6 +210,7 @@ export function SavedQueriesPage() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setFavoriteOnly((prev) => !prev)}
                   className="rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-[120ms]"
                   style={{
@@ -231,7 +225,7 @@ export function SavedQueriesPage() {
                 </button>
               </div>
 
-              <div className="flex flex-col gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div
                   className="flex items-center gap-2 rounded-xl px-3 py-2"
                   style={{
@@ -274,6 +268,7 @@ export function SavedQueriesPage() {
                 </div>
                 {(searchText || dateFrom || dateTo) && (
                   <button
+                    type="button"
                     onClick={() => {
                       setSearchText("");
                       setDateFrom("");
@@ -296,6 +291,7 @@ export function SavedQueriesPage() {
           {isLoading ? (
             <div className="flex flex-col gap-4">
               {Array.from({ length: 3 }).map((_, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Loading placeholders are fixed and never reorder.
                 <SkeletonQueryCard key={i} />
               ))}
             </div>
@@ -310,30 +306,23 @@ export function SavedQueriesPage() {
               No saved queries found.
             </div>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               {queries.map((query) => {
                 const isEditing = editingId === query.id;
                 const isActive = activeResult?.id === query.id;
                 return (
                   <div
                     key={query.id}
-                    className="rounded-xl p-4 transition-all duration-[120ms]"
-                    style={{
-                      backgroundColor: isActive
-                        ? "var(--color-bg-hover)"
-                        : "var(--color-bg-elevated)",
-                      border: isActive
-                        ? "1px solid var(--color-accent)"
-                        : "1px solid var(--color-border-default)",
-                    }}
+                    className="desktop-list-row w-full items-stretch"
+                    data-selected={isActive}
                   >
-                    <div className="flex flex-col gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
                       {isEditing ? (
                         <div className="flex items-center gap-2">
                           <input
                             value={editingLabel}
                             onChange={(e) => setEditingLabel(e.target.value)}
-                            className="w-full rounded-lg px-2 py-1 text-sm outline-none"
+                            className="min-w-0 flex-1 rounded-lg px-2 py-1 text-sm outline-none"
                             style={{
                               backgroundColor: "var(--color-bg-hover)",
                               border: "1px solid var(--color-border-subtle)",
@@ -341,15 +330,17 @@ export function SavedQueriesPage() {
                             }}
                           />
                           <button
+                            type="button"
                             onClick={() => confirmRename(query)}
-                            className="rounded p-1.5"
+                            className="shrink-0 rounded p-1.5"
                             style={{ backgroundColor: "var(--color-accent)", color: "#fff" }}
                           >
                             <Check size={12} />
                           </button>
                           <button
+                            type="button"
                             onClick={cancelRename}
-                            className="rounded p-1.5"
+                            className="shrink-0 rounded p-1.5"
                             style={{
                               border: "1px solid var(--color-border-default)",
                               color: "var(--color-text-secondary)",
@@ -363,8 +354,9 @@ export function SavedQueriesPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <button
+                                type="button"
                                 onClick={() => handleToggleFavorite(query)}
-                                className="rounded-full p-1 -ml-1"
+                                className="-ml-1 shrink-0 rounded-full p-1"
                                 style={{
                                   color: query.is_favorite
                                     ? "var(--color-accent)"
@@ -377,14 +369,14 @@ export function SavedQueriesPage() {
                                 />
                               </button>
                               <p
-                                className="text-sm font-semibold truncate"
+                                className="desktop-list-title min-w-0"
                                 style={{ color: "var(--color-text-primary)" }}
                               >
                                 {query.label}
                               </p>
                             </div>
                             <p
-                              className="text-xs mt-1"
+                              className="desktop-list-meta mt-1 [overflow-wrap:anywhere]"
                               style={{
                                 color: "var(--color-text-secondary)",
                                 display: "-webkit-box",
@@ -399,33 +391,36 @@ export function SavedQueriesPage() {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between mt-1">
+                      <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-1.5">
                         <div
-                          className="flex items-center gap-2 text-[10px] uppercase tracking-wider font-medium"
+                          className="desktop-list-meta flex min-w-0 flex-wrap items-center gap-1.5"
                           style={{ color: "var(--color-text-tertiary)" }}
                         >
                           <span>{query.use_count} runs</span>
                           <span>•</span>
-                          <span>{formatAbsoluteDate(query.last_used_at)}</span>
+                          <span>{formatAbsoluteDateTime(query.last_used_at)}</span>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="desktop-list-actions">
                           {!isEditing && (
                             <button
+                              type="button"
                               onClick={() => startRename(query)}
-                              className="rounded px-2 py-1 text-xs font-medium"
+                              className="desktop-list-action"
                               style={{ color: "var(--color-text-secondary)" }}
                             >
                               Rename
                             </button>
                           )}
                           <button
-                            onClick={() => setDeleteId(query.id)}
-                            className="rounded px-2 py-1 text-xs font-medium"
+                            type="button"
+                            onClick={() => void handleDelete(query)}
+                            className="desktop-list-action"
                             style={{ color: "var(--color-text-tertiary)" }}
                           >
                             Delete
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleRun(query, 1, pageSize)}
                             disabled={runningId === query.id}
                             className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
@@ -450,11 +445,12 @@ export function SavedQueriesPage() {
       </div>
 
       {/* Right Panel: Result Table */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[var(--color-bg-base)]">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header bar that is always present */}
-        <div className="h-14 border-b border-border flex items-center px-6 bg-bg-elevated shrink-0 gap-3 justify-between">
+        <div className="h-14 border-b border-border flex items-center px-6 shrink-0 gap-3 justify-between">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setIsSidebarCollapsed((prev) => !prev)}
               className="p-1.5 rounded-lg hover:bg-bg-hover transition-colors"
               style={{
@@ -480,6 +476,7 @@ export function SavedQueriesPage() {
           {activeResult && (
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setChartModalOpen(true)}
                 className="rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
                 style={{
@@ -491,6 +488,7 @@ export function SavedQueriesPage() {
                 Build Chart
               </button>
               <button
+                type="button"
                 onClick={handleExport}
                 disabled={isExporting}
                 className="rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
@@ -550,6 +548,7 @@ export function SavedQueriesPage() {
 
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, 1, pageSize);
@@ -561,6 +560,7 @@ export function SavedQueriesPage() {
                   <ChevronsLeft size={16} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, currentPage - 1, pageSize);
@@ -577,6 +577,7 @@ export function SavedQueriesPage() {
                 </span>
 
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery) handleRun(activeQuery, currentPage + 1, pageSize);
@@ -588,6 +589,7 @@ export function SavedQueriesPage() {
                   <ChevronRight size={16} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const activeQuery = queries.find((q) => q.id === activeResult.id);
                     if (activeQuery)
@@ -624,18 +626,6 @@ export function SavedQueriesPage() {
           </div>
         )}
       </div>
-
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteId(null);
-        }}
-        title="Delete saved query"
-        description="This will permanently remove the saved query."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
 
       <QueryResultPanel
         open={chartModalOpen}

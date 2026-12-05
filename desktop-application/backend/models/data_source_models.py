@@ -16,6 +16,7 @@ from schemas.data_source_schemas import (
 )
 from services.duckdb_service import get_connection
 from services.logging_service import get_logger
+from services.storage_service import remove_workbook_drafts
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,8 @@ def delete(source_id: str) -> None:
     conn.execute(f"DROP TABLE IF EXISTS file_{source_id.replace('-', '_')}")
     conn.execute("DELETE FROM excel_sheets WHERE excel_file_id = ?", [source_id])
     conn.execute("DELETE FROM excel_files WHERE id = ?", [source_id])
+    if row:
+        remove_workbook_drafts(source_id)
 
 
 def get_preview(source_id: str, sheet_name: str | None = None) -> PreviewResponse:

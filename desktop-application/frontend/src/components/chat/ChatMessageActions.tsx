@@ -94,6 +94,7 @@ export function ChatMessageActions({
             <TooltipTrigger
               render={
                 <button
+                  type="button"
                   onClick={isDisabled ? undefined : handlers[key]}
                   disabled={isDisabled}
                   className={`rounded p-1 transition-colors duration-[120ms] ${
@@ -145,6 +146,7 @@ export function ChatMessageActions({
           <TooltipTrigger
             render={
               <button
+                type="button"
                 className="rounded p-1 transition-colors duration-[120ms]"
                 style={{ color: "var(--color-text-tertiary)" }}
                 onMouseEnter={(e) => {

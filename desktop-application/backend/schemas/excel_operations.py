@@ -120,11 +120,23 @@ class DeleteColumn(OperationModel):
 
 
 class InjectFormula(FilteredOperation):
-    """Set explicit Excel formulas using the current worksheet row number."""
+    """Set one Excel cell or fill a named column with a formula template."""
 
     type: Literal["formula_injection"]
-    column: str
-    template: str = Field(pattern=r"^=.*\{row\}", max_length=8192)
+    column: str | None = None
+    cell: str | None = Field(default=None, pattern=r"^[A-Za-z]{1,3}[1-9][0-9]{0,6}$")
+    template: str = Field(pattern=r"^=.+", max_length=8192)
+
+    @model_validator(mode="after")
+    def check_target(self) -> "InjectFormula":
+        """Use one cell address or a row template, with filters only for a column."""
+        if (self.cell is None) == (self.column is None):
+            raise ValueError("Provide one cell address or one column name")
+        if self.cell is not None and self.filters:
+            raise ValueError("A formula targeting one cell cannot use row filters")
+        if self.column is not None and "{row}" not in self.template:
+            raise ValueError("A column formula template must contain {row}")
+        return self
 
 
 MutationOperation = Annotated[

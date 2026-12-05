@@ -1,13 +1,86 @@
 import axios, { type AxiosResponse } from "axios";
 
 import type { ArtifactExport } from "@/types/Artifact";
-import type { ChatMessage, ChatSession, ResultTable } from "@/types/ChatMessage";
+import type { ChatContextUsage, ChatMessage, ChatSession, ResultTable } from "@/types/ChatMessage";
 
 import { apiClient as client } from "./apiClient";
 
 interface ApiError {
   status: number;
   message: string;
+}
+
+export interface ChatSuggestion {
+  text: string;
+  sheet_ids: string[];
+}
+
+export async function getChatContext(
+  data: { session_id?: string; question?: string; sheet_ids?: string[] },
+  signal: AbortSignal
+): Promise<ChatContextUsage> {
+  try {
+    return (await client.post<ChatContextUsage>("/chat/context", data, { signal })).data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export interface ChatMessagePage {
+  messages: ChatMessage[];
+  previous_cursor: string | null;
+  has_newer: boolean;
+}
+
+export interface ChatSearchResults {
+  conversations: ChatSession[];
+  questions: { message_id: string; session_id: string; title: string; excerpt: string }[];
+}
+
+export async function getChatMessagePage(
+  sessionId: string,
+  options: { before?: string; focus?: string; signal?: AbortSignal } = {}
+): Promise<ChatMessagePage> {
+  try {
+    const { signal, ...params } = options;
+    return (
+      await client.get<ChatMessagePage>(`/chat/sessions/${sessionId}/message-page`, {
+        signal,
+        params,
+      })
+    ).data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function searchChatHistory(
+  query: string,
+  signal: AbortSignal
+): Promise<ChatSearchResults> {
+  try {
+    return (await client.get<ChatSearchResults>("/chat/search", { signal, params: { q: query } }))
+      .data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function getChatSuggestions(
+  sheetIds: string[],
+  refresh: boolean,
+  signal: AbortSignal
+) {
+  try {
+    const response = await client.post<{ suggestions: ChatSuggestion[]; needs_refresh: boolean }>(
+      "/chat/suggestions",
+      { sheet_ids: sheetIds, refresh },
+      { signal }
+    );
+    return response.data;
+  } catch (error) {
+    handleError(error);
+  }
 }
 
 function handleError(error: unknown): never {
@@ -43,12 +116,40 @@ export async function getMessages(sessionId: string): Promise<ChatMessage[]> {
   }
 }
 
-export async function createSession(signal?: AbortSignal): Promise<ChatSession> {
+export async function createSession(
+  signal?: AbortSignal,
+  sourceSheetIds?: string[]
+): Promise<ChatSession> {
   try {
-    const res: AxiosResponse<ChatSession> = await client.post("/chat/sessions", undefined, {
-      signal,
-    });
+    const res: AxiosResponse<ChatSession> = await client.post(
+      "/chat/sessions",
+      { source_sheet_ids: sourceSheetIds },
+      { signal }
+    );
     return res.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function getChatSources(sessionId: string): Promise<string[] | null> {
+  try {
+    const response = await client.get<{ sheet_ids: string[] | null }>(
+      `/chat/sessions/${sessionId}/sources`
+    );
+    return response.data.sheet_ids;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function saveChatSources(sessionId: string, sheetIds: string[]): Promise<string[]> {
+  try {
+    const response = await client.put<{ sheet_ids: string[] }>(
+      `/chat/sessions/${sessionId}/sources`,
+      { sheet_ids: sheetIds }
+    );
+    return response.data.sheet_ids;
   } catch (error) {
     handleError(error);
   }
@@ -59,12 +160,12 @@ export async function sendMessage(
   content: string,
   referencedFiles: string[],
   signal?: AbortSignal,
-  parentUserMessageId?: string
+  userMessageId?: string
 ): Promise<ChatMessage> {
   try {
     const res: AxiosResponse<ChatMessage> = await client.post(
       `/chat/sessions/${sessionId}/messages`,
-      { content, referenced_files: referencedFiles, parent_user_message_id: parentUserMessageId },
+      { content, referenced_files: referencedFiles, user_message_id: userMessageId },
       { signal }
     );
     return res.data;

@@ -26,7 +26,7 @@ export function TypingIndicator({ status }: TypingIndicatorProps) {
         aria-hidden="true"
       />
       <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-1" aria-label="Generating response">
+        <div className="flex items-center gap-1" aria-hidden="true">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
@@ -39,6 +39,7 @@ export function TypingIndicator({ status }: TypingIndicatorProps) {
           ))}
         </div>
         <p
+          role="status"
           className="text-code font-medium animate-pulse"
           style={{ color: "var(--color-text-secondary)" }}
         >

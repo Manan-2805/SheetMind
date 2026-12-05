@@ -6,7 +6,9 @@ import { EditorAIPanel } from "@/components/editor/EditorAIPanel";
 import { EditorFileSelector } from "@/components/editor/EditorFileSelector";
 import { EditorGrid } from "@/components/editor/EditorGrid";
 import { EditorToolbar } from "@/components/editor/EditorToolbar";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useExcelEditor } from "@/hooks/useExcelEditor";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface ExcelEditorPageProps {
   onViewChange: (
@@ -14,18 +16,28 @@ interface ExcelEditorPageProps {
   ) => void;
 }
 
-export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
+export function ExcelEditorPage(props: ExcelEditorPageProps) {
+  const [searchParams] = useSearchParams();
+  const fileId = searchParams.get("fileId");
+  return <EditorWorkspace key={fileId ?? "files"} fileId={fileId} {...props} />;
+}
+
+function EditorWorkspace({
+  fileId,
+  onViewChange,
+}: ExcelEditorPageProps & { fileId: string | null }) {
+  const { confirmAction } = useAppDialog();
   const {
     availableFiles,
     loadAvailableFiles,
     openFile,
-    closeFile,
     session,
     isLoading,
     workbookVersion,
     history,
     loadHistory,
     restoreBackup,
+    discardDraft,
     activeSheetIndex,
     univerRef,
     onWorkbookReady,
@@ -36,6 +48,7 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
     addColumnRight,
     deleteSelectedColumns,
     isGenerating,
+    previewFeedback,
     submitMutationPrompt,
     acceptChange,
     rejectChange,
@@ -45,45 +58,22 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
     saveFile,
     downloadFile,
   } = useExcelEditor();
-  const [searchParams] = useSearchParams();
   const [historyId, setHistoryId] = useState("");
   const navigate = useNavigate();
 
   const handleSelectFile = useCallback(
-    (fileId: string) => {
-      openFile(fileId);
-      navigate(`/excel-editor?fileId=${encodeURIComponent(fileId)}`, { replace: true });
-    },
-    [navigate, openFile]
+    (id: string) => navigate(`/excel-editor?fileId=${encodeURIComponent(id)}`),
+    [navigate]
   );
 
   useEffect(() => {
-    const fileId = searchParams.get("fileId");
-    if (fileId && !session && !isLoading) {
-      openFile(fileId);
-    }
-  }, [searchParams, session, isLoading, openFile]);
-
-  useEffect(() => {
-    if (!session) {
-      loadAvailableFiles();
-    }
-  }, [session, loadAvailableFiles]);
-
-  useEffect(() => {
-    if (!import.meta.env.DEV || !session) return;
-    const active = session.sheets[activeSheetIndex];
-    console.debug("[ExcelEditor] active sheet", {
-      fileId: session.fileId,
-      sheetName: active?.sheetName,
-      rowCount: active?.rowCount,
-      colCount: active?.colCount,
-    });
-  }, [session, activeSheetIndex]);
+    if (fileId) void openFile(fileId);
+    else void loadAvailableFiles();
+  }, [fileId, openFile, loadAvailableFiles]);
 
   if (!session) {
     return (
-      <div className="flex h-full flex-col bg-bg-base">
+      <div className="flex h-full flex-col">
         <EditorFileSelector
           files={availableFiles}
           onSelect={handleSelectFile}
@@ -96,22 +86,25 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
 
   const activeSheet = session.sheets[activeSheetIndex];
 
+  const confirmStructureChange = async (axis: "rows" | "columns", apply: () => void) => {
+    if (
+      await confirmAction({
+        title: `Delete selected ${axis}`,
+        description: `Remove the selected ${axis} from “${activeSheet.sheetName}”. The workbook changes when you save it.`,
+        confirmLabel: `Delete ${axis}`,
+      })
+    )
+      apply();
+  };
+
   return (
-    <div className="flex h-full flex-col bg-bg-base animate-in fade-in duration-300">
+    <div className="flex h-full flex-col animate-in fade-in duration-300">
       {/* Editor Header */}
-      <header
-        className="flex h-12 shrink-0 items-center justify-between px-4"
-        style={{
-          backgroundColor: "var(--color-bg-elevated)",
-          borderBottom: "1px solid var(--color-border-default)",
-        }}
-      >
-        <div className="flex items-center gap-4">
+      <header className="desktop-blur flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-default px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
-            onClick={() => {
-              closeFile();
-              navigate("/excel-editor", { replace: true });
-            }}
+            type="button"
+            onClick={() => navigate("/excel-editor", { replace: true })}
             className="flex items-center gap-1.5  hover:text-primary transition-colors"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -128,15 +121,14 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {session.isDirty && (
             <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-warning/10 text-warning animate-pulse">
               <div className="h-1.5 w-1.5 rounded-full bg-warning" />
-              <span className="text-[10px] font-bold uppercase tracking-wider">
-                Unsaved Changes
-              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider">Unsaved draft</span>
             </div>
           )}
+          {!session.isDirty && <span className="text-ui-label text-text-secondary">Saved</span>}
 
           <details
             className="relative text-xs"
@@ -148,23 +140,33 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
             }}
           >
             <summary className="cursor-pointer">History</summary>
-            <div className="absolute right-0 top-6 z-30 flex gap-2 rounded-lg border border-border-default bg-bg-elevated p-2">
+            <div className="absolute right-0 top-6 z-30 flex gap-2 rounded-lg border border-border-default desktop-overlay p-2">
               <select
                 aria-label="Workbook revision"
+                className="desktop-field min-w-0"
                 value={historyId}
                 onChange={(event) => setHistoryId(event.target.value)}
               >
                 <option value="">Select a revision</option>
                 {history.map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {new Date(entry.appliedAt).toLocaleString()} · {entry.operationType}
+                    {formatAbsoluteDateTime(entry.appliedAt)} · {entry.operationType}
                   </option>
                 ))}
               </select>
               <button
                 type="button"
-                onClick={() => void restoreBackup(historyId)}
-                disabled={!historyId || session.isDirty || isLoading}
+                onClick={async () => {
+                  const confirmed = await confirmAction({
+                    title: "Load revision into draft",
+                    description:
+                      "This replaces any work in the current draft. The saved workbook changes when you click Save to file.",
+                    confirmLabel: "Load revision",
+                  });
+                  if (confirmed) await restoreBackup(historyId);
+                }}
+                className="desktop-list-action"
+                disabled={!historyId || isLoading || isSaving || isGenerating}
               >
                 Restore
               </button>
@@ -173,13 +175,44 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
 
           <button
             type="button"
-            onClick={downloadFile}
+            onClick={() => void downloadFile()}
             disabled={isSaving}
             className="flex h-9 items-center gap-2 rounded-lg border border-border-default px-3 text-xs font-semibold hover:bg-bg-hover disabled:opacity-50"
           >
             <Download className="size-3.5" />
-            Download copy
+            Download saved copy
           </button>
+
+          {session.isDirty && (
+            <div className="flex gap-1">
+              <button
+                type="button"
+                className="desktop-list-action"
+                disabled={isLoading || isSaving}
+                onClick={() => void downloadFile(true)}
+              >
+                Download draft
+              </button>
+              <button
+                type="button"
+                className="desktop-list-action text-destructive"
+                disabled={isLoading || isSaving || isGenerating}
+                onClick={async () => {
+                  if (
+                    await confirmAction({
+                      title: "Discard workbook draft",
+                      description:
+                        "Remove all unpublished changes across this workbook. The saved version stays available.",
+                      confirmLabel: "Discard draft",
+                    })
+                  )
+                    await discardDraft();
+                }}
+              >
+                Discard draft
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -192,14 +225,13 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
             ) : (
               <Save className="h-3.5 w-3.5" />
             )}
-            Save to File
+            Save to file
           </button>
 
           <button
-            onClick={() => {
-              closeFile();
-              navigate("/excel-editor", { replace: true });
-            }}
+            type="button"
+            aria-label="Close workbook"
+            onClick={() => navigate("/excel-editor", { replace: true })}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-tertiary hover:bg-bg-hover hover:text-secondary transition-colors"
           >
             <X className="h-4 w-4" />
@@ -210,17 +242,17 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
       {/* Editor Toolbar */}
       <EditorToolbar
         onAddRow={addRowBelow}
-        onDeleteRow={deleteSelectedRows}
+        onDeleteRow={() => void confirmStructureChange("rows", deleteSelectedRows)}
         onAddCol={addColumnRight}
-        onDeleteCol={deleteSelectedColumns}
+        onDeleteCol={() => void confirmStructureChange("columns", deleteSelectedColumns)}
         onFreeze={setFrozen}
       />
 
       {/* Editor Content Area */}
       <Group orientation="vertical" className="flex-1 min-h-0">
         <Panel defaultSize={60} minSize={30} className="min-h-0">
-          <div className="flex flex-col h-full min-h-0 bg-bg-base">
-            <div className="flex-1 relative min-h-0 h-full w-full">
+          <div className="flex flex-col h-full min-h-0">
+            <div className="flex-1 relative min-h-0 h-full w-full" inert={isLoading || isSaving}>
               <EditorGrid
                 key={workbookVersion}
                 sheets={session.sheets}
@@ -259,6 +291,7 @@ export function ExcelEditorPage({ onViewChange }: ExcelEditorPageProps) {
             onRejectChange={rejectChange}
             onSubmitPrompt={submitMutationPrompt}
             isGenerating={isGenerating}
+            previewFeedback={previewFeedback}
             disabled={isSaving || isLoading}
             activeSheetName={activeSheet.sheetName}
           />

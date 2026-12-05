@@ -1,17 +1,22 @@
 import { Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { exportMessage, getMessageData, setMessageFeedback } from "@/api/chatApi";
 import { getDataSources } from "@/api/dataSourcesApi";
 import { createSavedQuery, generateLabel } from "@/api/savedQueriesApi";
+import { ChatContextIndicator } from "@/components/chat/ChatContextIndicator";
 import { ChatEmptyState } from "@/components/chat/ChatEmptyState";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { ChatMessage } from "@/components/chat/ChatMessage";
+import { ChatSourcesPicker } from "@/components/chat/ChatSourcesPicker";
 import { FeedbackModal } from "@/components/chat/FeedbackModal";
 import { RegenerateModal } from "@/components/chat/RegenerateModal";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonChatMessage } from "@/components/skeletons/SkeletonChatMessage";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
+import { websocketService } from "@/services/websocketService";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
+import type { DataSource } from "@/types/DataSource";
 
 interface ChatPageProps {
   messages: ChatMessageType[];
@@ -19,10 +24,20 @@ interface ChatPageProps {
   isSending: boolean;
   stopGeneration: () => void;
   sendError: string | null;
-  sendChatMessage: (content: string, files?: string[]) => Promise<void>;
+  onRetrySend?: () => Promise<void>;
+  sendChatMessage: (content: string, files?: string[], sources?: string[]) => Promise<void>;
+  sourceSheetIds: string[] | null;
+  onUpdateSources: (ids: string[]) => Promise<void>;
   loadSessions: () => Promise<void>;
-  startNewChat: () => void | Promise<unknown>;
+  startNewChat: () => void;
   activeSessionId: string | null;
+  sessionTitle?: string;
+  hasOlderMessages?: boolean;
+  hasNewerMessages?: boolean;
+  isLoadingOlder?: boolean;
+  focusMessageId?: string | null;
+  onLoadOlder?: () => Promise<boolean>;
+  onJumpToLatest?: () => void;
   onUpdateMessage?: (msg: ChatMessageType) => void;
   onDeleteMessage?: (id: string) => void;
   onEditMessage?: (id: string, content: string, files: string[]) => void;
@@ -44,9 +59,19 @@ export function ChatPage({
   isSending,
   stopGeneration,
   sendError,
+  onRetrySend,
   sendChatMessage,
+  sourceSheetIds,
+  onUpdateSources,
   loadSessions,
   activeSessionId,
+  sessionTitle,
+  hasOlderMessages,
+  hasNewerMessages,
+  isLoadingOlder,
+  focusMessageId,
+  onLoadOlder,
+  onJumpToLatest,
   onUpdateMessage,
   onDeleteMessage,
   onEditMessage,
@@ -55,11 +80,20 @@ export function ChatPage({
   onFollowupClick,
   sqlRetryStatus,
 }: ChatPageProps) {
+  const focusOnMount = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  const fieldId = useId();
   const [inputValue, setInputValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollAnchor = useRef<{ first: string | undefined; top: number; height: number } | null>(
+    null
+  );
+  const atLatest = useRef(true);
+  const landedFocus = useRef<string | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
+  const [activeDot, setActiveDot] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const isFirstLoad = useRef(true);
-  const [hasFiles, setHasFiles] = useState<boolean | null>(null);
+  const [sourceFiles, setSourceFiles] = useState<DataSource[] | null>(null);
   const [sqlModal, setSqlModal] = useState<{ sql: string } | null>(null);
   const [saveModal, setSaveModal] = useState<SaveQueryState | null>(null);
   const [saveLabel, setSaveLabel] = useState("");
@@ -77,20 +111,29 @@ export function ChatPage({
   } | null>(null);
   const [regenerateModal, setRegenerateModal] = useState<ChatMessageType | null>(null);
   const { addToast } = useToast();
+  const { confirmAction } = useAppDialog();
 
   useEffect(() => {
-    let isMounted = true;
-    getDataSources()
-      .then((sources) => {
-        if (isMounted) setHasFiles(sources && sources.length > 0);
-      })
-      .catch(() => {
-        if (isMounted) setHasFiles(false);
-      });
-    return () => {
-      isMounted = false;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      try {
+        const sources = await getDataSources();
+        if (current === request)
+          setSourceFiles(sources.filter((source) => source.status === "completed"));
+      } catch {
+        if (current === request) setSourceFiles((previous) => previous ?? []);
+      }
     };
-  }, [activeSessionId]);
+    void refresh();
+    const unsubscribe = websocketService.addListener((payload) => {
+      if (payload.type === "status_update") void refresh();
+    });
+    return () => {
+      request += 1;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstLoad.current) {
@@ -99,24 +142,90 @@ export function ChatPage({
     }
   }, [loadSessions]);
 
-  useEffect(() => {
-    // Prevent the entire window from being shifted by browser's scroll-into-view behavior
-    window.scrollTo(0, 0);
-  }, [activeSessionId, isLoadingMessages]);
+  const jumpTo = useCallback((id: string) => {
+    const scroll = scrollRef.current;
+    const target = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+    if (!scroll || !target) return false;
+    atLatest.current = false;
+    scroll.scrollTop +=
+      target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 30;
+    setHighlight(id);
+    setActiveDot(id);
+    setShowLatest(true);
+    return true;
+  }, []);
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll || isLoadingMessages) return;
+    const anchor = scrollAnchor.current;
+    if (anchor && anchor.first !== messages[0]?.id) {
+      scroll.scrollTop = anchor.top + scroll.scrollHeight - anchor.height;
+      scrollAnchor.current = null;
+      return;
+    }
+    if (focusMessageId) {
+      if (landedFocus.current !== focusMessageId && jumpTo(focusMessageId))
+        landedFocus.current = focusMessageId;
+      return;
+    }
+    if (landedFocus.current || atLatest.current) {
+      landedFocus.current = null;
+      atLatest.current = true;
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+  }, [messages, isLoadingMessages, focusMessageId, jumpTo]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [messages, isLoadingMessages]);
+    if (!highlight) return;
+    const timer = window.setTimeout(() => setHighlight(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
+
+  const updateScroll = (scroll: HTMLDivElement) => {
+    atLatest.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 140;
+    setShowLatest(!atLatest.current);
+    const viewport = scroll.getBoundingClientRect();
+    const users = Array.from(scroll.querySelectorAll<HTMLElement>("[data-message-user]"));
+    const current =
+      users.findLast((item) => item.getBoundingClientRect().top <= viewport.top + 100) ?? users[0];
+    setActiveDot(current?.dataset.messageId ?? null);
+    if (
+      scroll.scrollTop > 90 ||
+      !hasOlderMessages ||
+      isLoadingOlder ||
+      scrollAnchor.current ||
+      !onLoadOlder
+    )
+      return;
+    scrollAnchor.current = {
+      first: messages[0]?.id,
+      top: scroll.scrollTop,
+      height: scroll.scrollHeight,
+    };
+    void onLoadOlder().then((loaded) => {
+      if (!loaded) scrollAnchor.current = null;
+    });
+  };
+
+  const jumpToLatest = () => {
+    atLatest.current = true;
+    if (focusMessageId || hasNewerMessages) onJumpToLatest?.();
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  };
+
+  const availableSheetIds = (sourceFiles ?? []).flatMap((source) =>
+    source.sheets.map((sheet) => sheet.id)
+  );
+  const selectedSheets = sourceSheetIds
+    ? availableSheetIds.filter((id) => sourceSheetIds.includes(id))
+    : availableSheetIds;
 
   const handleSend = async (text: string, files: string[]) => {
-    if (!text || isSending) return;
+    if (!text || isSending || hasNewerMessages) return;
+    atLatest.current = true;
     setInputValue("");
-    await sendChatMessage(text, files);
+    await sendChatMessage(text, files, selectedSheets);
   };
 
   const handleSuggestion = (text: string) => {
@@ -177,24 +286,40 @@ export function ChatPage({
   );
 
   const handleDeleteMessage = useCallback(
-    (msg: ChatMessageType) => {
-      if (onDeleteMessage) {
+    async (msg: ChatMessageType) => {
+      if (
+        onDeleteMessage &&
+        (await confirmAction({
+          title: "Delete message",
+          description:
+            "This message and all messages after it will be removed from this conversation.",
+          confirmLabel: "Delete messages",
+        }))
+      ) {
         onDeleteMessage(msg.id);
       }
     },
-    [onDeleteMessage]
+    [onDeleteMessage, confirmAction]
   );
 
   const handleEditMessage = useCallback(
-    (msg: ChatMessageType, newContent?: string, newFiles?: string[]) => {
-      if (onEditMessage) {
-        if (newContent !== undefined) {
-          // This is called when saving from the inline editor
-          onEditMessage(msg.id, newContent, newFiles ?? msg.referenced_files ?? []);
-        }
-      }
+    async (msg: ChatMessageType, newContent: string, newFiles: string[]) => {
+      if (!onEditMessage) return false;
+      const index = messages.findIndex((message) => message.id === msg.id);
+      if (index === -1) return false;
+      if (
+        index < messages.length - 1 &&
+        !(await confirmAction({
+          title: "Edit earlier message",
+          description: "Saving this edit will remove later messages and generate a new answer.",
+          confirmLabel: "Save and regenerate",
+        }))
+      )
+        return false;
+      onEditMessage(msg.id, newContent, newFiles);
+      return true;
     },
-    [onEditMessage]
+    [onEditMessage, messages, confirmAction]
   );
 
   const handleViewChart = useCallback(
@@ -387,6 +512,20 @@ export function ChatPage({
     return groups;
   }, [messages, activeVersions]);
 
+  const retryQuestion = (message: ChatMessageType) => {
+    const question =
+      message.role === "user"
+        ? message
+        : messages.find((item) => item.id === message.parent_user_message_id);
+    if (!question || isSending || !onRegenerateSubmit) return;
+    setActiveVersions((versions) => {
+      const next = { ...versions };
+      delete next[question.id];
+      return next;
+    });
+    onRegenerateSubmit(question, "", "");
+  };
+
   const handleVersionChange = (parentMsgId: string, delta: number) => {
     const versions = groupedMessages.find(
       (m: ChatMessageType & { versions?: ChatMessageType[] }) =>
@@ -401,10 +540,16 @@ export function ChatPage({
     });
   };
 
+  const loadedQuestions = messages.filter((message) => message.role === "user");
   const isEmpty = messages.length === 0 && !isLoadingMessages;
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      {sessionTitle && (
+        <header className="shrink-0 border-b border-border-subtle px-6 py-2">
+          <h1 className="truncate text-body-em text-primary">{sessionTitle}</h1>
+        </header>
+      )}
       <div className="flex flex-1 flex-col overflow-hidden">
         {isLoadingMessages ? (
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin">
@@ -413,116 +558,200 @@ export function ChatPage({
             <SkeletonChatMessage />
           </div>
         ) : isEmpty ? (
-          <ChatEmptyState onSuggestion={handleSuggestion} />
+          <ChatEmptyState
+            onSuggestion={handleSuggestion}
+            sheetIds={selectedSheets}
+            schemaVersion={(sourceFiles ?? [])
+              .flatMap((source) => source.sheets)
+              .filter((sheet) => selectedSheets.includes(sheet.id))
+              .map((sheet) => `${sheet.id}:${sheet.imported_at}:${sheet.col_count}`)
+              .sort()
+              .join("|")}
+            isComposing={Boolean(inputValue)}
+          />
         ) : (
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin">
-            <div className="mx-auto max-w-3xl">
-              {groupedMessages.map((msg: ChatMessageType & { versions?: ChatMessageType[] }) => (
-                <ChatMessage
-                  key={msg.id}
-                  message={msg}
-                  onRegenerate={() => {
-                    const userMsg =
-                      msg.role === "user"
-                        ? msg
-                        : groupedMessages.find(
-                            (m: ChatMessageType) => m.id === msg.parent_user_message_id
-                          );
-                    if (userMsg) handleRegenerate(userMsg);
-                  }}
-                  onThumbUp={() => handleThumbUp(msg)}
-                  onThumbDown={() => handleThumbDown(msg)}
-                  onViewChart={() => handleViewChart(msg)}
-                  onDownload={() => handleExport(msg)}
-                  onViewSQL={() => handleViewSQL(msg)}
-                  onStar={() => handleOpenSaveModal(msg)}
-                  onCopy={() => handleCopyMessage(msg)}
-                  onEdit={(_id, content, files) => handleEditMessage(msg, content, files)}
-                  onDelete={() => handleDeleteMessage(msg)}
-                  onVersionChange={(delta: number) =>
-                    msg.parent_user_message_id &&
-                    handleVersionChange(msg.parent_user_message_id, delta)
-                  }
-                />
-              ))}
-              {sqlRetryStatus && (
-                <div
-                  className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl backdrop-blur-md animate-pulse"
-                  style={{
-                    backgroundColor: "rgba(239, 68, 68, 0.1)",
-                    border: "1px solid rgba(239, 68, 68, 0.2)",
-                    boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.2)",
-                  }}
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                    <span className="text-body-em text-red-400">
-                      Retrying SQL... (Attempt {sqlRetryStatus.attempt} of {sqlRetryStatus.max})
-                    </span>
+          <div className="relative flex min-h-0 flex-1">
+            <div
+              ref={scrollRef}
+              onScroll={(event) => updateScroll(event.currentTarget)}
+              className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin [overflow-anchor:none]"
+              data-chat-transcript
+            >
+              <div className="mx-auto max-w-3xl">
+                {isLoadingOlder && (
+                  <output className="desktop-overlay absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg px-3 py-1 text-ui-label">
+                    Loading older messages…
+                  </output>
+                )}
+                {groupedMessages.map((msg: ChatMessageType & { versions?: ChatMessageType[] }) => (
+                  <div
+                    key={msg.id}
+                    data-message-id={msg.id}
+                    data-message-user={msg.role === "user" ? "true" : undefined}
+                    data-highlighted={highlight === msg.id}
+                    className="rounded-xl transition-colors data-[highlighted=true]:bg-accent/15"
+                  >
+                    <ChatMessage
+                      message={msg}
+                      onRetry={
+                        !isSending &&
+                        (msg.is_error ||
+                          (!hasNewerMessages &&
+                            !sendError &&
+                            msg.role === "user" &&
+                            messages.at(-1)?.id === msg.id))
+                          ? () => retryQuestion(msg)
+                          : undefined
+                      }
+                      onRegenerate={() => {
+                        const userMsg =
+                          msg.role === "user"
+                            ? msg
+                            : groupedMessages.find(
+                                (m: ChatMessageType) => m.id === msg.parent_user_message_id
+                              );
+                        if (userMsg) handleRegenerate(userMsg);
+                      }}
+                      onThumbUp={() => handleThumbUp(msg)}
+                      onThumbDown={() => handleThumbDown(msg)}
+                      onViewChart={() => handleViewChart(msg)}
+                      onDownload={() => handleExport(msg)}
+                      onViewSQL={() => handleViewSQL(msg)}
+                      onStar={() => handleOpenSaveModal(msg)}
+                      onCopy={() => handleCopyMessage(msg)}
+                      onEdit={(_id, content, files) => handleEditMessage(msg, content, files)}
+                      onDelete={() => handleDeleteMessage(msg)}
+                      onVersionChange={(delta: number) =>
+                        msg.parent_user_message_id &&
+                        handleVersionChange(msg.parent_user_message_id, delta)
+                      }
+                    />
                   </div>
-                  {sqlRetryStatus.error && (
-                    <span className="text-body text-red-500 text-sm truncate max-w-md">
-                      Error: {sqlRetryStatus.error}
-                    </span>
-                  )}
-                </div>
-              )}
-              <div ref={bottomRef} />
+                ))}
+                {sqlRetryStatus && (
+                  <div
+                    className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl backdrop-blur-md animate-pulse"
+                    style={{
+                      backgroundColor: "rgba(239, 68, 68, 0.1)",
+                      border: "1px solid rgba(239, 68, 68, 0.2)",
+                      boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.2)",
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                      <span className="text-body-em text-red-400">
+                        Retrying SQL... (Attempt {sqlRetryStatus.attempt} of {sqlRetryStatus.max})
+                      </span>
+                    </div>
+                    {sqlRetryStatus.error && (
+                      <span className="text-body text-red-500 text-sm truncate max-w-md">
+                        Error: {sqlRetryStatus.error}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+            {loadedQuestions.length >= 8 && (
+              <nav
+                aria-label="Loaded chat questions"
+                className="desktop-glass absolute right-2 top-12 hidden max-h-[65%] overflow-auto rounded-full px-1 py-2 md:block"
+              >
+                {loadedQuestions.map((question) => (
+                  <button
+                    type="button"
+                    key={question.id}
+                    onClick={() => jumpTo(question.id)}
+                    aria-current={activeDot === question.id}
+                    title={question.content}
+                    aria-label={question.content.slice(0, 140)}
+                    className="grid size-5 place-items-center rounded-full hover:bg-bg-hover"
+                  >
+                    <span
+                      className={
+                        activeDot === question.id
+                          ? "size-2.5 rounded-full bg-accent"
+                          : "size-1.5 rounded-full bg-text-secondary"
+                      }
+                    />
+                  </button>
+                ))}
+              </nav>
+            )}
+            {(showLatest || hasNewerMessages) && (
+              <button
+                type="button"
+                className="desktop-glass absolute right-5 bottom-3 rounded-full px-4 py-2 text-ui-label"
+                onClick={jumpToLatest}
+              >
+                Jump to latest
+              </button>
+            )}
           </div>
         )}
 
         <div className="mx-auto w-full max-w-3xl px-6 pb-4">
-          {hasFiles === false ? (
+          <ChatSourcesPicker
+            files={sourceFiles ?? []}
+            selected={selectedSheets}
+            disabled={isSending || isLoadingMessages || sourceFiles === null}
+            onApply={onUpdateSources}
+          />
+          {sendError && (
             <div
-              className="p-4 rounded-lg text-center text-ui-label"
-              style={{
-                backgroundColor: "var(--color-bg-elevated)",
-                color: "var(--color-text-tertiary)",
-                border: "1px solid var(--color-border-subtle)",
-              }}
+              role="alert"
+              className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
             >
-              No data sources found. Please upload a file in the Data Sources page before chatting.
-            </div>
-          ) : (
-            <>
-              {sendError && (
-                <div
-                  role="alert"
-                  className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-body"
+              <span>{sendError}</span>
+              {onRetrySend && (
+                <button
+                  type="button"
+                  className="desktop-list-action shrink-0"
+                  disabled={isSending}
+                  onClick={() => void onRetrySend()}
                 >
-                  {sendError}
-                </div>
+                  Retry
+                </button>
               )}
-              <ChatInput
-                value={inputValue}
-                onChange={setInputValue}
-                onSend={handleSend}
-                isLoading={isSending || hasFiles === null}
-                onStop={isSending ? stopGeneration : undefined}
-                followups={followups}
-                onFollowupClick={onFollowupClick}
-              />
-            </>
+            </div>
           )}
+          <ChatContextIndicator
+            sessionId={activeSessionId}
+            question={inputValue}
+            sheetIds={selectedSheets}
+            lastUsage={messages.findLast((message) => message.context_usage)?.context_usage}
+            enabled={!isSending && sourceFiles !== null}
+          />
+          <ChatInput
+            value={inputValue}
+            onChange={setInputValue}
+            onSend={handleSend}
+            isLoading={isSending || isLoadingMessages || hasNewerMessages || sourceFiles === null}
+            onStop={isSending ? stopGeneration : undefined}
+            followups={followups}
+            onFollowupClick={onFollowupClick}
+          />
         </div>
       </div>
 
       {/* SQL Modal */}
       {sqlModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
-          onClick={() => setSqlModal(null)}
         >
+          <button
+            type="button"
+            aria-label="Dismiss SQL preview"
+            className="absolute inset-0"
+            onClick={() => setSqlModal(null)}
+          />
           <div
-            className="w-full max-w-2xl rounded-xl overflow-hidden"
+            className="desktop-overlay relative w-full max-w-2xl rounded-xl overflow-hidden"
             style={{
-              backgroundColor: "var(--color-bg-elevated)",
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="flex items-center justify-between px-5 py-4"
@@ -532,6 +761,7 @@ export function ChatPage({
                 Generated SQL
               </h3>
               <button
+                type="button"
                 onClick={() => setSqlModal(null)}
                 className="rounded-md p-1 transition-colors"
                 style={{ color: "var(--color-text-tertiary)" }}
@@ -569,6 +799,7 @@ export function ChatPage({
               style={{ borderTop: "1px solid var(--color-border-default)" }}
             >
               <button
+                type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(sqlModal.sql);
                   addToast({
@@ -583,6 +814,7 @@ export function ChatPage({
                 Copy SQL
               </button>
               <button
+                type="button"
                 onClick={() => setSqlModal(null)}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms]"
                 style={{
@@ -601,18 +833,21 @@ export function ChatPage({
       {/* Save Query Modal */}
       {saveModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
-          onClick={() => setSaveModal(null)}
         >
+          <button
+            type="button"
+            aria-label="Dismiss save query"
+            className="absolute inset-0"
+            onClick={() => setSaveModal(null)}
+          />
           <div
-            className="w-full max-w-md rounded-xl overflow-hidden"
+            className="desktop-overlay relative w-full max-w-md rounded-xl overflow-hidden"
             style={{
-              backgroundColor: "var(--color-bg-elevated)",
               border: "1px solid var(--color-border-default)",
               boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="flex items-center justify-between px-5 py-4"
@@ -622,6 +857,7 @@ export function ChatPage({
                 Save Query
               </h3>
               <button
+                type="button"
                 onClick={() => setSaveModal(null)}
                 className="rounded-md p-1 transition-colors"
                 style={{ color: "var(--color-text-tertiary)" }}
@@ -642,6 +878,7 @@ export function ChatPage({
             <div className="p-5 flex flex-col gap-4">
               <div>
                 <label
+                  htmlFor={`${fieldId}-query-name`}
                   className="text-ui-label mb-2 block"
                   style={{ color: "var(--color-text-secondary)" }}
                 >
@@ -649,11 +886,12 @@ export function ChatPage({
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id={`${fieldId}-query-name`}
                     type="text"
                     value={saveLabel}
                     onChange={(e) => setSaveLabel(e.target.value)}
                     placeholder="e.g. Top customers by revenue"
-                    autoFocus
+                    ref={focusOnMount}
                     className="flex-1 rounded-lg px-3 py-2 text-body outline-none"
                     style={{
                       backgroundColor: "var(--color-bg-hover)",
@@ -672,6 +910,7 @@ export function ChatPage({
                     }}
                   />
                   <button
+                    type="button"
                     onClick={handleAIGenerateLabel}
                     disabled={isGeneratingLabel}
                     title="Auto-generate label using AI"
@@ -691,13 +930,14 @@ export function ChatPage({
               </div>
 
               {saveModal.msg.sql_generated && (
-                <div>
-                  <label
+                <section aria-labelledby={`${fieldId}-sql-preview`}>
+                  <span
+                    id={`${fieldId}-sql-preview`}
                     className="text-ui-label mb-1.5 block"
                     style={{ color: "var(--color-text-tertiary)" }}
                   >
                     SQL PREVIEW
-                  </label>
+                  </span>
                   <pre
                     className="rounded-lg p-3 overflow-x-auto"
                     style={{
@@ -713,7 +953,7 @@ export function ChatPage({
                   >
                     {saveModal.msg.sql_generated}
                   </pre>
-                </div>
+                </section>
               )}
             </div>
 
@@ -722,6 +962,7 @@ export function ChatPage({
               style={{ borderTop: "1px solid var(--color-border-default)" }}
             >
               <button
+                type="button"
                 onClick={handleConfirmSave}
                 disabled={!saveLabel.trim() || isSavingQuery}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms] active:scale-[0.97]"
@@ -737,6 +978,7 @@ export function ChatPage({
                 {isSavingQuery ? "Saving..." : "Save Query"}
               </button>
               <button
+                type="button"
                 onClick={() => setSaveModal(null)}
                 className="rounded-lg px-4 py-2 text-body-em transition-all duration-[120ms]"
                 style={{

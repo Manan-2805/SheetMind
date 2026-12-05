@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Hash } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { chartImageUrl } from "@/api/apiUrl";
 import { getMessageData } from "@/api/chatApi";
 import logo from "@/assets/logo.png";
@@ -7,7 +7,7 @@ import { useFileAutocomplete } from "@/hooks/useFileAutocomplete";
 import { useToast } from "@/hooks/useToast";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
 import { extractReferencedFiles } from "@/utils/chatReferences";
-import { formatMessageTime } from "@/utils/formatDate";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { ExcelPreviewGrid } from "../ExcelPreviewGrid";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { FileAutocomplete } from "./FileAutocomplete";
@@ -16,6 +16,7 @@ import { TypingIndicator } from "./TypingIndicator";
 interface ChatMessageProps {
   message: ChatMessageType & { versions?: ChatMessageType[] };
   onRegenerate?: () => void;
+  onRetry?: () => void;
   onThumbUp?: () => void;
   onThumbDown?: () => void;
   onViewChart?: () => void;
@@ -24,13 +25,89 @@ interface ChatMessageProps {
   onViewSQL?: () => void;
   onVersionChange?: (delta: number) => void;
   onCopy?: () => void;
-  onEdit?: (id: string, content: string, files: string[]) => void;
+  onEdit?: (id: string, content: string, files: string[]) => Promise<boolean>;
   onDelete?: () => void;
+}
+
+function renderInline(content: string) {
+  return content.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*)/g).map((part, index) => {
+    const key = `${index}:${part}`;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code key={key} className="rounded bg-[var(--color-bg-hover)] px-1 py-px font-mono text-xs">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={key}>{renderInline(part.slice(2, -2))}</strong>;
+    }
+    return part;
+  });
+}
+
+function renderContent(content: string) {
+  const lines = content.split("\n");
+  const blocks = [];
+  const cells = (line: string) =>
+    line
+      .trim()
+      .replace(/^\||\|$/g, "")
+      .split("|");
+  const isTableLine = (line: string) => line.trim().startsWith("|");
+  const isSeparator = (line: string) =>
+    isTableLine(line) && cells(line).every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell));
+
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (isTableLine(line) && index + 1 < lines.length && isSeparator(lines[index + 1])) {
+      const start = index;
+      const headers = cells(line);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && isTableLine(lines[index])) {
+        rows.push(cells(lines[index++]));
+      }
+      index--;
+      blocks.push(
+        <table key={`table-${start}`}>
+          <thead>
+            <tr>
+              {headers.map((header, column) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: The markdown header columns can repeat and have no persistent identifiers.
+                <th key={`${header}:${column}`}>{renderInline(header.trim())}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Generated markdown rows have no stable identifiers.
+              <tr key={rowIndex}>
+                {headers.map((header, column) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: The markdown columns can repeat and have no persistent identifiers.
+                  <td key={`${header}:${column}`}>{renderInline(row[column]?.trim() ?? "")}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    } else {
+      blocks.push(
+        <Fragment key={`line-${index}`}>
+          {renderInline(line)}
+          {index < lines.length - 1 && "\n"}
+        </Fragment>
+      );
+    }
+  }
+  return blocks;
 }
 
 export function ChatMessage({
   message,
   onRegenerate,
+  onRetry,
   onThumbUp,
   onThumbDown,
   onViewChart,
@@ -45,6 +122,7 @@ export function ChatMessage({
   const [localData, setLocalData] = useState<ResultTable | null>(message.result_data || null);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [fetchAttempted, setFetchAttempted] = useState(false);
+  const result = localData ?? message.result_data;
   const { addToast } = useToast();
 
   const chartUrl =
@@ -53,6 +131,7 @@ export function ChatMessage({
       | string
       | undefined);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset a paged result when a different message reuses this component.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocalData(message.result_data || null);
@@ -106,17 +185,19 @@ export function ChatMessage({
 
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
+  useEffect(() => {
+    if (isEditing) editTextareaRef.current?.focus();
+  }, [isEditing]);
 
   const referencedFiles = useMemo(
     () => extractReferencedFiles(editContent, files),
     [editContent, files]
   );
 
-  const handleSaveEdit = () => {
-    if (editContent.trim()) {
-      onEdit?.(message.id, editContent, referencedFiles);
+  const handleSaveEdit = async () => {
+    if (editContent.trim() && (await onEdit?.(message.id, editContent, referencedFiles))) {
+      setIsEditing(false);
     }
-    setIsEditing(false);
   };
 
   const handleCancelEdit = () => {
@@ -160,64 +241,6 @@ export function ChatMessage({
     addToast({ type: "success", title: "Copied", description: "Table data copied as CSV" });
   };
 
-  const renderContent = (content: string) => {
-    // 1. Handle Bold
-    let html = content.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-    // 2. Handle Inline Code
-    html = html.replace(
-      /`(.*?)`/g,
-      '<code style="font-family: var(--font-mono); font-size: 12px; background: var(--color-bg-hover); padding: 1px 4px; border-radius: 3px;">$1</code>'
-    );
-
-    // 3. Simple Markdown Table Parser
-    if (html.includes("|") && html.includes("---")) {
-      const lines = html.split("\n");
-      let inTable = false;
-      const resultLines = [];
-      let tableRows = [];
-
-      for (const line of lines) {
-        if (line.trim().startsWith("|")) {
-          if (!inTable) inTable = true;
-          const cells = line
-            .split("|")
-            .filter((c) => c.trim().length >= 0)
-            .slice(1, -1);
-          if (line.includes("---")) continue; // separator row
-          tableRows.push(cells);
-        } else {
-          if (inTable) {
-            // Render the table
-            const tableHtml = `<table>
-              <thead><tr>${tableRows[0] ? tableRows[0].map((c) => `<th>${c.trim()}</th>`).join("") : ""}</tr></thead>
-              <tbody>${tableRows
-                .slice(1)
-                .map((r) => `<tr>${r.map((c) => `<td>${c.trim()}</td>`).join("")}</tr>`)
-                .join("")}</tbody>
-            </table>`;
-            resultLines.push(tableHtml);
-            tableRows = [];
-            inTable = false;
-          }
-          resultLines.push(line);
-        }
-      }
-      if (inTable && tableRows.length > 0) {
-        const tableHtml = `<table>
-          <thead><tr>${tableRows[0] ? tableRows[0].map((c) => `<th>${c.trim()}</th>`).join("") : ""}</tr></thead>
-          <tbody>${tableRows
-            .slice(1)
-            .map((r) => `<tr>${r.map((c) => `<td>${c.trim()}</td>`).join("")}</tr>`)
-            .join("")}</tbody>
-        </table>`;
-        resultLines.push(tableHtml);
-      }
-      html = resultLines.join("<br/>");
-    }
-
-    return html;
-  };
-
   if (message.is_typing) {
     return <TypingIndicator status={message.typing_status} />;
   }
@@ -240,7 +263,6 @@ export function ChatMessage({
             <div className="relative">
               <textarea
                 ref={editTextareaRef}
-                autoFocus
                 value={editContent}
                 onChange={(e) => {
                   setEditContent(e.target.value);
@@ -265,11 +287,12 @@ export function ChatMessage({
                 }}
               />
               <button
+                type="button"
                 onClick={() => {
                   const ta = editTextareaRef.current;
                   if (!ta) return;
                   const pos = ta.selectionStart ?? editContent.length;
-                  const next = editContent.slice(0, pos) + "#" + editContent.slice(pos);
+                  const next = `${editContent.slice(0, pos)}#${editContent.slice(pos)}`;
                   setEditContent(next);
                   detectTrigger(next, pos + 1);
                   setTimeout(() => {
@@ -286,6 +309,7 @@ export function ChatMessage({
             </div>
             <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={handleCancelEdit}
                 className="px-3 py-1.5 rounded-lg text-ui-label font-medium transition-colors"
                 style={{
@@ -297,6 +321,7 @@ export function ChatMessage({
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSaveEdit}
                 className="px-3 py-1.5 rounded-lg text-ui-label font-medium transition-all active:scale-[0.98]"
                 style={{
@@ -323,7 +348,7 @@ export function ChatMessage({
                 <p className="whitespace-pre-wrap">{message.content}</p>
               </div>
               <span className="text-[10px] pr-1" style={{ color: "var(--color-text-tertiary)" }}>
-                {formatMessageTime(message.created_at)}
+                {formatAbsoluteDateTime(message.created_at)}
               </span>
             </div>
             <ChatMessageActions
@@ -332,6 +357,11 @@ export function ChatMessage({
               onEdit={() => setIsEditing(true)}
               onDelete={onDelete}
             />
+            {onRetry && (
+              <button type="button" className="desktop-list-action self-end" onClick={onRetry}>
+                Retry
+              </button>
+            )}
           </>
         )}
       </div>
@@ -357,13 +387,14 @@ export function ChatMessage({
               SheetMind
             </span>
             <span className="text-ui-label" style={{ color: "var(--color-text-tertiary)" }}>
-              {formatMessageTime(message.created_at)}
+              {formatAbsoluteDateTime(message.created_at)}
             </span>
           </div>
 
           {message.versions && message.versions.length > 1 && (
             <div className="flex items-center gap-1 ml-auto">
               <button
+                type="button"
                 onClick={() => onVersionChange?.(-1)}
                 disabled={message.versions.findIndex((v) => v.id === message.id) === 0}
                 className="p-1 rounded-md hover:bg-[var(--color-bg-hover)] disabled:opacity-30"
@@ -379,6 +410,7 @@ export function ChatMessage({
                 {message.versions.length}
               </span>
               <button
+                type="button"
                 onClick={() => onVersionChange?.(1)}
                 disabled={
                   message.versions.findIndex((v) => v.id === message.id) ===
@@ -396,8 +428,9 @@ export function ChatMessage({
         <div
           className="text-body whitespace-pre-wrap bot-message-content"
           style={{ color: "var(--color-text-primary)" }}
-          dangerouslySetInnerHTML={{ __html: renderContent(message.content) }}
-        />
+        >
+          {renderContent(message.content)}
+        </div>
 
         {/* Render Auto Chart */}
         {chartUrl && (
@@ -431,7 +464,7 @@ export function ChatMessage({
           >
             Loading table data...
           </p>
-        ) : localData || message.result_data ? (
+        ) : result ? (
           <div className="mt-4 flex flex-col gap-2">
             <div
               className="border rounded-xl overflow-hidden relative"
@@ -442,7 +475,7 @@ export function ChatMessage({
                   <span className="text-body font-medium text-white">Loading page...</span>
                 </div>
               )}
-              <ExcelPreviewGrid result={localData || message.result_data!} />
+              <ExcelPreviewGrid result={result} />
             </div>
 
             {/* Pagination Controls */}
@@ -458,6 +491,7 @@ export function ChatMessage({
                 </span>
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() =>
                       handlePageChange(((localData || message.result_data)?.page ?? 1) - 1)
                     }
@@ -472,6 +506,7 @@ export function ChatMessage({
                     Prev
                   </button>
                   <button
+                    type="button"
                     onClick={() =>
                       handlePageChange(((localData || message.result_data)?.page ?? 1) + 1)
                     }
@@ -500,6 +535,11 @@ export function ChatMessage({
           </p>
         )}
 
+        {onRetry && (
+          <button type="button" className="desktop-list-action self-start" onClick={onRetry}>
+            Retry
+          </button>
+        )}
         <ChatMessageActions
           message={message}
           onRegenerate={onRegenerate}

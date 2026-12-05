@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, Outlet } from 'react-router-dom';
 
 import ClickSpark from '@/components/common/ClickSpark';
+import { LogoMark } from '@/components/common/LogoMark';
 import DocsSidebar from '@/components/docs/DocsSidebar';
 
 export default function DocsLayout() {
@@ -37,9 +38,7 @@ export default function DocsLayout() {
               {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
             <Link to="/" className="flex items-center gap-2.5">
-              <div className="h-5 w-5 rounded bg-brand flex items-center justify-center">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-              </div>
+              <LogoMark className="size-6 shrink-0" />
               <span className="text-sm font-bold text-white tracking-wide">SheetMind</span>
             </Link>
           </div>

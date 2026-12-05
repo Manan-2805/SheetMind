@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -9,6 +9,7 @@ interface FeedbackModalProps {
 }
 
 export function FeedbackModal({ isOpen, onClose, onSubmit, type }: FeedbackModalProps) {
+  const focusOnMount = useCallback((input: HTMLTextAreaElement | null) => input?.focus(), []);
   const [reason, setReason] = useState("");
 
   if (!isOpen) return null;
@@ -27,6 +28,7 @@ export function FeedbackModal({ isOpen, onClose, onSubmit, type }: FeedbackModal
             Provide Feedback
           </h2>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-full p-1 hover:bg-white/10"
             style={{ color: "var(--color-text-secondary)" }}
@@ -52,11 +54,12 @@ export function FeedbackModal({ isOpen, onClose, onSubmit, type }: FeedbackModal
           placeholder="Optional feedback..."
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          autoFocus
+          ref={focusOnMount}
         />
 
         <div className="flex justify-end gap-3">
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg px-4 py-2 text-sm font-medium hover:bg-white/5"
             style={{ color: "var(--color-text-secondary)" }}
@@ -64,6 +67,7 @@ export function FeedbackModal({ isOpen, onClose, onSubmit, type }: FeedbackModal
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => {
               onSubmit(type, reason);
               setReason("");

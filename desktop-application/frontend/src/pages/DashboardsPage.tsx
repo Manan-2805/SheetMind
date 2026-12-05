@@ -1,16 +1,17 @@
 import { ChevronLeft, ChevronRight, Layout, Plus, Search, Star, Trash2 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-
+import { useAppDialog } from "@/hooks/useAppDialog";
+import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { dashboardsApi } from "../api/dashboardsApi";
 import { DashboardView } from "../components/dashboard/DashboardView";
 import { DashboardWizard } from "../components/dashboard/DashboardWizard";
 import type { Dashboard } from "../types/dashboard";
-import { formatDistanceToNow } from "../utils/formatters";
 
 type ViewMode = "view" | "create" | "redesign";
 
 export const DashboardsPage: React.FC = () => {
+  const { confirmAction } = useAppDialog();
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -40,6 +41,7 @@ export const DashboardsPage: React.FC = () => {
     [filter, sort, selectedId, viewMode, search]
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload when filter or sort changes. Search and dashboard actions reload explicitly.
   useEffect(() => {
     const timer = setTimeout(() => {
       loadDashboards();
@@ -70,7 +72,13 @@ export const DashboardsPage: React.FC = () => {
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm("Are you sure you want to delete this dashboard?")) {
+    if (
+      await confirmAction({
+        title: "Delete dashboard",
+        description: "The dashboard and its widgets will be permanently removed.",
+        confirmLabel: "Delete dashboard",
+      })
+    ) {
       try {
         await dashboardsApi.deleteDashboard(id);
         if (selectedId === id) {
@@ -112,7 +120,7 @@ export const DashboardsPage: React.FC = () => {
 
   if (viewMode === "create" || viewMode === "redesign") {
     return (
-      <div className="w-full h-full overflow-hidden bg-background">
+      <div className="w-full h-full overflow-hidden">
         <DashboardWizard
           onCancel={handleCancelWizard}
           onSaveSuccess={handleSaveSuccess}
@@ -123,10 +131,10 @@ export const DashboardsPage: React.FC = () => {
   }
 
   return (
-    <div className="w-full h-full flex bg-background text-foreground overflow-hidden">
+    <div className="w-full h-full flex text-foreground overflow-hidden">
       {/* Left Collapsible Sidebar */}
       <div
-        className={`border-r border-border bg-card flex flex-col transition-all duration-300 relative shrink-0 ${
+        className={`border-r border-border flex flex-col transition-all duration-300 relative shrink-0 ${
           sidebarOpen ? "w-80" : "w-0 border-r-0"
         }`}
       >
@@ -136,6 +144,7 @@ export const DashboardsPage: React.FC = () => {
             <div className="p-4 border-b border-border flex items-center justify-between">
               <h1 className="text-lg font-bold tracking-tight">Dashboards</h1>
               <button
+                type="button"
                 onClick={handleCreate}
                 className="bg-accent text-white hover:scale-[1.02] active:scale-[0.98] p-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-md shadow-accent/15"
               >
@@ -191,42 +200,39 @@ export const DashboardsPage: React.FC = () => {
                 dashboards.map((db) => (
                   <div
                     key={db.id}
-                    onClick={() => setSelectedId(db.id)}
-                    className={`flex flex-col p-3 rounded-lg cursor-pointer transition-all border group relative ${
-                      selectedId === db.id
-                        ? "bg-accent/15 border-accent text-foreground"
-                        : "border-transparent hover:bg-muted/50 text-muted-foreground hover:text-foreground"
-                    }`}
+                    className="desktop-list-row"
+                    data-selected={selectedId === db.id}
                   >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center space-x-2 truncate">
-                        <Layout
-                          size={14}
-                          className={selectedId === db.id ? "text-accent" : "text-muted-foreground"}
-                        />
-                        <span className="font-medium text-sm truncate">{db.title}</span>
-                      </div>
-                      <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e) => toggleFavorite(db.id, db.is_favorite, e)}
-                          className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-yellow-400"
-                        >
-                          <Star
-                            size={12}
-                            className={db.is_favorite ? "text-yellow-400 fill-yellow-400" : ""}
-                          />
-                        </button>
-                        <button
-                          onClick={(e) => handleDelete(db.id, e)}
-                          className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center mt-2 text-[10px] text-muted-foreground">
-                      <span>{db.widgets.length} metrics</span>
-                      <span>{formatDistanceToNow(new Date(db.updated_at))}</span>
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => setSelectedId(db.id)}
+                    >
+                      <span className="desktop-list-title block" title={db.title}>
+                        {db.title}
+                      </span>
+                      <span className="desktop-list-meta block">
+                        {db.widgets.length} metrics · {formatAbsoluteDateTime(db.updated_at)}
+                      </span>
+                    </button>
+                    <div className="desktop-list-actions">
+                      <button
+                        type="button"
+                        className="desktop-list-action"
+                        aria-label="Toggle favorite"
+                        aria-pressed={db.is_favorite}
+                        onClick={(event) => toggleFavorite(db.id, db.is_favorite, event)}
+                      >
+                        <Star size={13} fill={db.is_favorite ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        type="button"
+                        className="desktop-list-action"
+                        aria-label="Delete dashboard"
+                        onClick={(event) => handleDelete(db.id, event)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   </div>
                 ))
@@ -237,8 +243,9 @@ export const DashboardsPage: React.FC = () => {
 
         {/* Sidebar Toggle Handle */}
         <button
+          type="button"
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="absolute -right-3 top-1/2 transform -translate-y-1/2 bg-card border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
+          className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
         >
           {sidebarOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
         </button>
@@ -261,6 +268,7 @@ export const DashboardsPage: React.FC = () => {
               dashboard layout.
             </p>
             <button
+              type="button"
               onClick={handleCreate}
               className="mt-4 bg-accent text-white hover:scale-[1.02] active:scale-[0.98] px-4 py-2 rounded-md text-sm font-semibold flex items-center space-x-2 transition-all shadow-lg shadow-accent/20"
             >

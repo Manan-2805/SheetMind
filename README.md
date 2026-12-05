@@ -1,43 +1,85 @@
 # SheetMind
 
-A cross-platform application that lets users query, visualize, and export Excel data using natural language — powered by OpenAI or a local Ollama model, with zero setup required.
+SheetMind helps you explore spreadsheets with natural-language queries, build dashboards, and edit Excel workbooks. The desktop app imports Excel and CSV files into a local DuckDB workspace. It uses a model you configure in **Settings**, such as Ollama on your machine or an OpenAI-compatible API.
 
-## Project Structure
+- **Desktop** bundles Electron, React, and a local FastAPI service. Profiles, workbook drafts, dashboards, and query history are stored on the device.
+- **Web** provides the product site, documentation, and desktop downloads. Its FastAPI service uses PostgreSQL and Alembic.
 
-This repository is divided into two main applications:
+## Install the desktop app
 
-- [Desktop Application](./desktop-application/README.md): A standalone desktop version built with Electron, React, and Python (FastAPI + DuckDB).
-- [Web Application](./web-application/README.md): A cloud-based web version built with React and Python (FastAPI + PostgreSQL).
+Download a test installer from a completed [GitHub Actions packaging run](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml). Published versions and their `SHA256SUMS` appear in [GitHub Releases](https://github.com/Manan-2805/SheetMind/releases).
 
-### Component Documentation
-
-- **Desktop App**
-  - [Frontend](./desktop-application/frontend/README.md)
-  - [Backend](./desktop-application/backend/README.md)
-- **Web App**
-  - [Frontend](./web-application/frontend/README.md)
-  - [Backend](./web-application/backend/README.md)
-
-## Global Requirements
-
-- **uv**: Used for fast Python package management.
-- **Node.js**: Required for frontend development.
-
-## Common commands
-
-Run these from the repository root. Use GNU Make with a POSIX shell such as Git Bash on Windows. Desktop development also needs uv and a Vite-compatible Node.js version. Web development uses Docker Compose and the local configuration described in the [web guide](./web-application/README.md).
-
-| Command | What it runs |
+| Platform | Installer |
 | --- | --- |
-| `make help` | Show the workflow shortcuts |
-| `make desktop-setup` | Install locked desktop dependencies |
-| `make desktop` | Start Vite, Electron and the local API |
-| `make desktop-test` | Run the desktop backend tests |
-| `make desktop-build` | Build the desktop UI |
-| `make desktop-package VERSION=1.2.3` | Build a native installer in `desktop-application/electron/dist` |
-| `make web-setup` / `make web` | Build development images / start the web stack at `http://localhost` |
-| `make web-logs` / `make web-stop` | Follow development logs / stop its services |
-| `make web-build` / `make web-prod` | Build production images / start the production stack |
-| `make check` | Run both apps' available tests, lint, formatting and type checks |
+| Linux x64 | `SheetMind-<version>-linux-x86_64.AppImage` |
+| Windows x64 | `SheetMind-<version>-windows-x64-setup.exe` |
+| macOS Apple silicon or Intel | `SheetMind-<version>-macos-arm64.dmg` or `SheetMind-<version>-macos-x64.dmg` |
 
-Use `make -C desktop-application help` and `make -C web-application help` for app-specific targets.
+On Linux, mark the AppImage executable with `chmod +x SheetMind-*.AppImage` and launch it from your desktop or a terminal. On a host where mounting AppImages is unavailable, run it with `--appimage-extract-and-run`. The desktop installer bundles Python, the API, and the Electron runtime. It needs a supported graphical OS. macOS and Windows test builds are unsigned.
+
+Create a local profile on first launch. In **Settings**, select Ollama or enter the API base URL, model ID, and key for a hosted provider. Use **Test connection** before activating it. Prompts and the data needed to answer them may be sent to the configured provider.
+
+## Develop locally
+
+Use GNU Make, Node.js 22.12 or later, and uv. Use Python 3.11 for the desktop backend and Python 3.12 for the web backend. Run Make from Git Bash or another POSIX shell on Windows.
+
+```sh
+make desktop-setup
+make desktop
+```
+
+Use `make desktop-api` and `make desktop-ui` to run the desktop API and browser renderer separately. `make desktop-preview` starts a Docker preview on port 4173. `make desktop-test-data` generates sample workbooks and manual test instructions.
+
+For the web stack, install Docker with the Compose plugin, copy `web-application/.env.example` to `web-application/.env`, and fill in local configuration. Then run:
+
+```sh
+make web-setup
+make web
+```
+
+Open `http://localhost:8000`. Run `make web-preview` for the website demo with no environment file. `make web-build` and `make web-prod` build and start the production stack. The backend runs migrations before serving requests. Set `WEB_HOST_PORT` to change the production port, and use `make web-restart` or `make web-prod-restart` to reload configuration.
+
+To serve local Linux and Windows installers on the website, run `make web-stage-downloads VERSION=0.1.0` after building them. The production deployment can mount the directory through `WEB_DOWNLOADS_DIR`.
+
+## Verify and package
+
+```sh
+make web-setup-local
+make check
+```
+
+The checks run the desktop backend test suite, Ruff, Biome, and TypeScript. The web backend currently has no test suite. For desktop startup failures, see `~/.sheetmind/logs/app.log` on Linux/macOS or `%USERPROFILE%\.sheetmind\logs\app.log` on Windows. `SHEETMIND_DATA_DIR` overrides the data directory and log location.
+
+Run one of these commands on its matching OS. The output goes to `desktop-application/electron/dist`. `make desktop-package VERSION=0.1.0` picks the current OS.
+
+| Host | Command | Build prerequisites |
+| --- | --- | --- |
+| Linux | `make desktop-build-linux VERSION=0.1.0` | GCC, patchelf, and a glibc-based distribution compatible with your target |
+| macOS | `make desktop-build-macos VERSION=0.1.0` | Xcode Command Line Tools on the target CPU architecture |
+| Windows | `make desktop-build-windows VERSION=0.1.0` | PowerShell, a Nuitka-supported C compiler, and Windows Developer Mode for packaging symlinks |
+
+The [repository checks](https://github.com/Manan-2805/SheetMind/actions/workflows/desktop-checks.yml) run on pull requests and pushes to `main`.
+
+### Build or publish a version
+
+1. Open the [desktop packaging workflow](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml), select **Run workflow**, and choose `main`.
+2. Enter the version, such as `0.1.0`. Choose `desktop` for Windows x64, Linux x64, and both Docker previews, or `all` to include both macOS installers. Individual platforms are available for test builds.
+3. Leave **Publish** off to download the test artifacts from Actions within one day. Enable it to publish the verified bundle and its `SHA256SUMS` as a GitHub Release. Once the new release is available, the workflow removes the previous releases and tags it created.
+
+### Run the downloaded Docker previews
+
+For a Linux x64 Docker engine, replace `0.1.0` with the downloaded version:
+
+```sh
+docker image load -i SheetMind-0.1.0-web-preview-linux-amd64.tar.gz
+docker image load -i SheetMind-0.1.0-desktop-preview-linux-amd64.tar.gz
+docker run --rm -p 127.0.0.1:8000:80 sheetmind-web-preview:0.1.0
+```
+
+In another terminal, start the desktop preview:
+
+```sh
+docker run --rm -p 127.0.0.1:4173:4173 sheetmind-desktop-preview:0.1.0
+```
+
+Open `http://localhost:8000` for the product site and docs, or `http://localhost:4173` for the desktop workspace. The web preview serves static pages. Use the Compose stack for the web API and PostgreSQL.

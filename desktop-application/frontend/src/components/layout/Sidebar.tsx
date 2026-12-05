@@ -45,29 +45,16 @@ function SidebarButton({ icon: Icon, label, isActive, onClick }: SidebarButtonPr
       <TooltipTrigger
         render={
           <button
+            type="button"
             onClick={onClick}
             className={cn(
-              "flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-[120ms]",
-              "active:scale-[0.97]"
+              "flex size-9 items-center justify-center rounded-lg border transition-colors",
+              isActive
+                ? "border-accent-border bg-accent-subtle"
+                : "border-transparent hover:bg-bg-hover"
             )}
-            style={{
-              backgroundColor: isActive ? "var(--color-accent-subtle)" : "transparent",
-              color: isActive ? "var(--color-accent)" : "var(--color-text-tertiary)",
-              border: isActive ? "1px solid var(--color-accent-border)" : "1px solid transparent",
-            }}
-            onMouseEnter={(e) => {
-              if (!isActive) {
-                (e.currentTarget as HTMLButtonElement).style.backgroundColor =
-                  "var(--color-bg-hover)";
-                (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-secondary)";
-              }
-            }}
-            onMouseLeave={(e) => {
-              if (!isActive) {
-                (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent";
-                (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-tertiary)";
-              }
-            }}
+            style={{ color: "var(--desktop-nav-icon)" }}
+            aria-pressed={isActive}
             aria-label={label}
           >
             <Icon size={18} />
@@ -169,9 +156,10 @@ export function Sidebar({
         <TooltipTrigger
           render={
             <button
+              type="button"
               onClick={handleLogout}
               className="flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-[120ms] active:scale-[0.97]"
-              style={{ color: "var(--color-destructive)" }}
+              style={{ color: "var(--desktop-nav-icon)" }}
               onMouseEnter={(e) => {
                 (e.currentTarget as HTMLButtonElement).style.backgroundColor =
                   "var(--color-bg-hover)";

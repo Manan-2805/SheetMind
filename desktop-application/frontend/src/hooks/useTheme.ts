@@ -1,48 +1,43 @@
-import { useCallback, useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import type { Theme } from "@/types/Settings";
 
 const STORAGE_KEY = "sheetmind-theme";
+const preferenceKey = () =>
+  `${STORAGE_KEY}:${localStorage.getItem("sheetmind-username") ?? "startup"}`;
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+const listeners = new Set<() => void>();
+const stored = localStorage.getItem(preferenceKey()) ?? localStorage.getItem(STORAGE_KEY);
+let theme: Theme = stored === "dark" || stored === "light" ? stored : "system";
+const resolveTheme = () => (theme === "system" ? (media.matches ? "dark" : "light") : theme);
+let snapshot = { theme, resolvedTheme: resolveTheme() };
 
-function resolveTheme(preference: Theme): "dark" | "light" {
-  if (preference === "system") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  return preference;
-}
-
-function applyTheme(resolved: "dark" | "light") {
+function applyTheme() {
+  const resolvedTheme = resolveTheme();
   const html = document.documentElement;
-  html.classList.remove("dark", "light");
-  html.classList.add(resolved);
+  html.classList.toggle("dark", resolvedTheme === "dark");
+  html.classList.toggle("light", resolvedTheme === "light");
+  if (snapshot.theme === theme && snapshot.resolvedTheme === resolvedTheme) return;
+  snapshot = { theme, resolvedTheme };
+  for (const listener of listeners) listener();
 }
 
-(function initTheme() {
-  const stored = (localStorage.getItem(STORAGE_KEY) as Theme) ?? "dark";
-  applyTheme(resolveTheme(stored));
-})();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function setTheme(next: Theme) {
+  theme = next;
+  localStorage.setItem(preferenceKey(), next);
+  applyTheme();
+}
+
+media.addEventListener("change", applyTheme);
+applyTheme();
 
 export function useTheme() {
-  const [theme, setThemeState] = useState<Theme>(
-    () => (localStorage.getItem(STORAGE_KEY) as Theme) ?? "dark"
-  );
-
-  useEffect(() => {
-    if (theme !== "system") return;
-
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = () => applyTheme(resolveTheme("system"));
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [theme]);
-
-  const setTheme = useCallback((next: Theme) => {
-    localStorage.setItem(STORAGE_KEY, next);
-    setThemeState(next);
-    applyTheme(resolveTheme(next));
-  }, []);
-
-  const resolvedTheme = resolveTheme(theme);
-
-  return { theme, setTheme, resolvedTheme };
+  return { ...useSyncExternalStore(subscribe, () => snapshot), setTheme };
 }

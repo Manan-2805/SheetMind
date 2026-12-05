@@ -32,7 +32,7 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
       />
       <aside
         aria-label={title}
-        className="absolute inset-y-0 left-0 z-40 flex w-72 max-w-full flex-col overflow-hidden rounded-2xl border border-border-default bg-bg-elevated shadow-xl"
+        className="absolute inset-y-0 left-0 z-40 flex w-72 max-w-full flex-col overflow-hidden rounded-2xl border border-border-default desktop-overlay shadow-xl"
       >
         {children}
       </aside>

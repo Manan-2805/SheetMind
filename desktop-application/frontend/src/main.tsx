@@ -1,17 +1,14 @@
 import { createRoot } from "react-dom/client";
-import { HashRouter } from "react-router-dom";
+import { createHashRouter, RouterProvider } from "react-router-dom";
 
 import App from "./App.tsx";
 import "./index.css";
 
-if (window.location.pathname !== "/") {
-  window.history.replaceState(null, "", "/" + window.location.hash);
+if (window.location.protocol !== "file:" && window.location.pathname !== "/") {
+  window.history.replaceState(null, "", `/${window.location.hash}`);
 }
 
-createRoot(document.getElementById("root")!).render(
-  // <StrictMode>
-  <HashRouter>
-    <App />
-  </HashRouter>
-  // </StrictMode>
-);
+const router = createHashRouter([{ path: "*", element: <App /> }]);
+const root = document.getElementById("root");
+if (!root) throw new Error("SheetMind root element is missing");
+createRoot(root).render(<RouterProvider router={router} />);

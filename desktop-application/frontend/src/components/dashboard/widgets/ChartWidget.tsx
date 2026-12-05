@@ -1,3 +1,4 @@
+import type { ApexChart, ApexOptions } from "apexcharts";
 import React, { useMemo } from "react";
 import Chart from "react-apexcharts";
 import type { ColumnConfig, DashboardWidget, WidgetResult } from "../../../types/dashboard";
@@ -35,20 +36,17 @@ interface ChartWidgetProps {
 }
 
 export const ChartWidget: React.FC<ChartWidgetProps> = ({ widget, result }) => {
-  let config: ColumnConfig = {};
-  try {
-    config = JSON.parse(widget.column_config_json || "{}");
-  } catch (e) {
-    console.error("Failed to parse column config", e);
-  }
+  const config = useMemo((): ColumnConfig => {
+    try {
+      return JSON.parse(widget.column_config_json || "{}");
+    } catch (error) {
+      console.error("Failed to parse column config", error);
+      return {};
+    }
+  }, [widget.column_config_json]);
 
   const chartData = useMemo(() => {
-    if (
-      !result?.data ||
-      !result.data.rows ||
-      !Array.isArray(result.data.rows) ||
-      result.data.rows.length === 0
-    )
+    if (!result?.data?.rows || !Array.isArray(result.data.rows) || result.data.rows.length === 0)
       return null;
 
     const rows = result.data.rows;
@@ -62,7 +60,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ widget, result }) => {
     );
     const data = rows.map((r: Record<string, unknown>) => {
       const val = parseFloat(String(r[yAxisCol]));
-      return isFinite(val) ? val : 0;
+      return Number.isFinite(val) ? val : 0;
     });
 
     if (categories.length === 0 || data.length === 0) return null;
@@ -98,10 +96,10 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ widget, result }) => {
   const themeMode = isDarkTheme ? "dark" : "light";
   const textColor = isDarkTheme ? "#A3A3A3" : "#737373";
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const options: any = {
+  const seriesType = (isPie ? "pie" : chartType) as ApexChart["type"];
+  const options: ApexOptions = {
     chart: {
-      type: isPie ? "pie" : isScatter ? "scatter" : chartType,
+      type: seriesType,
       toolbar: { show: false },
       background: "transparent",
       animations: { enabled: true },
@@ -132,8 +130,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ widget, result }) => {
       result?.data?.rows?.map((r: Record<string, unknown>, idx: number) => {
         const xVal = parseFloat(String(r[config.xAxisColumn || ""]));
         const yVal = parseFloat(String(r[config.yAxisColumn || ""]));
-        const x = isFinite(xVal) ? xVal : idx;
-        const y = isFinite(yVal) ? yVal : 0;
+        const x = Number.isFinite(xVal) ? xVal : idx;
+        const y = Number.isFinite(yVal) ? yVal : 0;
         return [x, y];
       }) || [];
     series = [{ name: config.yAxisColumn || "Value", data: scatterData }];
@@ -148,7 +146,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ widget, result }) => {
           <Chart
             options={options}
             series={series as never}
-            type={(isPie ? "pie" : isScatter ? "scatter" : chartType) as never}
+            type={seriesType}
             width="100%"
             height="100%"
           />

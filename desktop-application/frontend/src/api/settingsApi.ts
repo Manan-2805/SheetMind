@@ -1,6 +1,7 @@
 import axios, { type AxiosResponse } from "axios";
 
 import type {
+  ProviderProfileDraft,
   PullModelResponse,
   Settings,
   SettingsUpdate,
@@ -28,9 +29,9 @@ function handleError(error: unknown): never {
   throw { status: 0, message: "Network error" } satisfies ApiError;
 }
 
-export async function getSettings(): Promise<Settings> {
+export async function getSettings(signal?: AbortSignal): Promise<Settings> {
   try {
-    const res: AxiosResponse<Settings> = await client.get("/settings");
+    const res: AxiosResponse<Settings> = await client.get("/settings", { signal });
     return res.data;
   } catch (error) {
     handleError(error);
@@ -41,6 +42,42 @@ export async function updateSettings(data: SettingsUpdate): Promise<Settings> {
   try {
     const res: AxiosResponse<Settings> = await client.put("/settings", data);
     return res.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function saveProvider(draft: ProviderProfileDraft, id?: string): Promise<Settings> {
+  try {
+    const response = id
+      ? await client.put<Settings>(`/settings/providers/${id}`, draft)
+      : await client.post<Settings>("/settings/providers", draft);
+    return response.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function activateProvider(id: string): Promise<Settings> {
+  try {
+    const response = await client.post<Settings>(`/settings/providers/${id}/activate`);
+    return response.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function deleteProvider(id: string): Promise<Settings> {
+  try {
+    return (await client.delete<Settings>(`/settings/providers/${id}`)).data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export async function discoverModels(data: TestLLMRequest): Promise<string[]> {
+  try {
+    return (await client.post<string[]>("/settings/discover-models", data)).data;
   } catch (error) {
     handleError(error);
   }

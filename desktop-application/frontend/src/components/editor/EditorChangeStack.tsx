@@ -28,10 +28,12 @@ export function EditorChangeStack({ changes, selectedId, onSelect }: EditorChang
                 pending: "var(--color-warning)",
                 accepted: "var(--color-success)",
                 rejected: "var(--color-destructive)",
+                stale: "var(--color-text-secondary)",
               };
 
               return (
                 <button
+                  type="button"
                   key={change.changeId}
                   onClick={() => onSelect(change.changeId)}
                   className="flex flex-col gap-1 p-3 text-left border-b border-border-default transition-colors"

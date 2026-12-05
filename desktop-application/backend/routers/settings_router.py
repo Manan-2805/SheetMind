@@ -6,22 +6,28 @@ import time
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from httpx import HTTPError
 from openai import OpenAIError
 from pydantic import BaseModel
 
 from models.settings_models import (
+    activate_provider_profile,
     clear_chat_history_db,
     delete_all_files_db,
+    delete_provider_profile,
     merge_settings,
+    save_provider_profile,
 )
 from models.settings_models import (
     get_settings as db_get_settings,
 )
 from schemas.settings_schemas import (
+    ProviderProfileDraft,
     PublicSettingsResponse,
     PullModelRequest,
     TestLLMRequest,
     UpdateSettingsRequest,
+    normalize_ollama_url,
     normalize_provider_url,
 )
 from services.llm_client import complete_openai, llm_clients, provider_error_message
@@ -37,6 +43,7 @@ class TestLLMResponse(BaseModel):
     latency_ms: int
     message: str
     models: list[str] = []
+    context_window: int | None = None
 
 
 class PullModelResponse(BaseModel):
@@ -60,6 +67,47 @@ class DeleteFilesResponse(BaseModel):
     deleted_files: int
 
 
+def _connection_key(body: TestLLMRequest, settings, url: str) -> str:
+    key = (body.api_key or "").strip()
+    if key:
+        return key
+    if body.profile_id is not None:
+        profile = next((p for p in settings.provider_profiles if p.id == body.profile_id), None)
+        return (
+            profile.api_key
+            if profile and profile.provider == "openai" and profile.url == url
+            else ""
+        )
+    return settings.openai.api_key if settings.openai.base_url == url else ""
+
+
+@router.post("/discover-models", response_model=list[str])
+async def discover_models(body: TestLLMRequest) -> list[str]:
+    """List available models without changing the configured provider."""
+    settings = await asyncio.to_thread(db_get_settings)
+    try:
+        if body.provider == "ollama":
+            url = normalize_ollama_url(body.url or settings.ollama.url)
+            response = await llm_clients.ollama().get(f"{url}/api/tags", timeout=10)
+            response.raise_for_status()
+            return [item["name"] for item in response.json()["models"]][:300]
+        url = normalize_provider_url(body.url or settings.openai.base_url)
+        key = _connection_key(body, settings, url)
+        if not key:
+            raise ValueError("Enter the API key before discovering hosted models.")
+        client = llm_clients.openai(key, url).with_options(timeout=10, max_retries=0)
+        page = await client.models.list()
+        return sorted(model.id for model in page.data)[:300]
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OpenAIError as exc:
+        raise HTTPException(502, provider_error_message(exc)) from exc
+    except (HTTPError, TypeError, KeyError) as exc:
+        raise HTTPException(
+            502, "Could not list models. Check the provider URL and connection."
+        ) from exc
+
+
 @router.get("", response_model=PublicSettingsResponse)
 def get_settings() -> PublicSettingsResponse:
     """Execute the get_settings operation."""
@@ -70,6 +118,39 @@ def get_settings() -> PublicSettingsResponse:
 def update_settings(body: UpdateSettingsRequest) -> PublicSettingsResponse:
     """Execute the update_settings operation."""
     return PublicSettingsResponse.from_stored(merge_settings(body))
+
+
+@router.post("/providers", response_model=PublicSettingsResponse)
+def create_provider(body: ProviderProfileDraft) -> PublicSettingsResponse:
+    """Add a named provider configuration."""
+    return PublicSettingsResponse.from_stored(save_provider_profile(body))
+
+
+@router.put("/providers/{profile_id}", response_model=PublicSettingsResponse)
+def update_provider(profile_id: str, body: ProviderProfileDraft) -> PublicSettingsResponse:
+    """Edit a saved provider configuration."""
+    try:
+        return PublicSettingsResponse.from_stored(save_provider_profile(body, profile_id))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/providers/{profile_id}/activate", response_model=PublicSettingsResponse)
+def activate_provider(profile_id: str) -> PublicSettingsResponse:
+    """Use a saved provider for subsequent requests."""
+    try:
+        return PublicSettingsResponse.from_stored(activate_provider_profile(profile_id))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.delete("/providers/{profile_id}", response_model=PublicSettingsResponse)
+def remove_provider(profile_id: str) -> PublicSettingsResponse:
+    """Remove a saved model."""
+    try:
+        return PublicSettingsResponse.from_stored(delete_provider_profile(profile_id))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.post("/test-llm", response_model=TestLLMResponse)
@@ -87,9 +168,7 @@ async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
             message = "Use a valid HTTPS API base URL, or HTTP on localhost."
         else:
             model = (body.model if body.model is not None else settings.openai.model).strip()
-            api_key = (body.api_key or "").strip()
-            if not api_key and base_url == settings.openai.base_url:
-                api_key = settings.openai.api_key
+            api_key = _connection_key(body, settings, base_url)
             if not model or not api_key:
                 message = "Enter a model ID and an API key for this provider."
             else:
@@ -124,13 +203,38 @@ async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
             message=message,
         )
 
-    ollama_url = (body.url or settings.ollama.url).rstrip("/")
     try:
+        ollama_url = normalize_ollama_url(body.url or settings.ollama.url)
         client = llm_clients.ollama()
         response = await client.get(f"{ollama_url}/api/tags", timeout=10.0)
         response.raise_for_status()
         data = response.json()
         model_names = [m["name"] for m in data.get("models", [])]
+        context_window = None
+        if body.model:
+            if body.model not in model_names and f"{body.model}:latest" not in model_names:
+                return TestLLMResponse(
+                    success=False,
+                    provider="ollama",
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                    message="Ollama is reachable, but the selected model is not installed.",
+                    models=model_names,
+                )
+            details = await client.post(
+                f"{ollama_url}/api/show", json={"model": body.model}, timeout=8
+            )
+            if details.is_success:
+                context_window = next(
+                    (
+                        value
+                        for key, value in details.json().get("model_info", {}).items()
+                        if key.endswith(".context_length")
+                        and isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value > 0
+                    ),
+                    None,
+                )
         latency_ms = int((time.perf_counter() - t0) * 1000)
         return TestLLMResponse(
             success=True,
@@ -138,14 +242,15 @@ async def test_llm(body: TestLLMRequest) -> TestLLMResponse:
             latency_ms=latency_ms,
             message=f"Connected. {len(model_names)} models available.",
             models=model_names,
+            context_window=context_window,
         )
-    except Exception as e:
+    except (HTTPError, ValueError, KeyError, TypeError):
         latency_ms = int((time.perf_counter() - t0) * 1000)
         return TestLLMResponse(
             success=False,
             provider="ollama",
             latency_ms=latency_ms,
-            message=str(e),
+            message="Could not connect to Ollama. Check its URL and that the server is running.",
         )
 
 
@@ -202,7 +307,7 @@ def delete_all_files() -> DeleteFilesResponse:
 def export_settings() -> Response:
     """Execute the export_settings operation."""
     settings = db_get_settings()
-    data = settings.model_dump()
+    data = settings.model_dump(exclude={"provider_profiles", "active_provider_id"})
     data["openai"]["api_key"] = ""
     content = json.dumps(data, indent=2, default=str)
     return Response(

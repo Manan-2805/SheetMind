@@ -8,13 +8,21 @@ import {
   getArtifacts,
   renameArtifact,
 } from "@/api/artifactsApi";
+import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonArtifactCard } from "@/components/skeletons/SkeletonArtifactCard";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import type { ArtifactExport } from "@/types/Artifact";
 import type { ResultTable } from "@/types/ChatMessage";
-import { formatAbsoluteDate, formatFileSize } from "@/utils/formatDate";
+import { formatAbsoluteDateTime, formatFileSize } from "@/utils/formatDate";
 
 interface ArtifactResult {
   title: string;
@@ -23,10 +31,10 @@ interface ArtifactResult {
 }
 
 export function ArtifactsPage() {
+  const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [exports, setExports] = useState<ArtifactExport[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [activeResult, setActiveResult] = useState<ArtifactResult | null>(null);
@@ -82,17 +90,20 @@ export function ArtifactsPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteId) return;
+  const handleDelete = async (artifact: ArtifactExport) => {
+    const confirmed = await confirmAction({
+      title: "Delete artifact",
+      description: "The export will be permanently removed from disk.",
+      confirmLabel: "Delete artifact",
+    });
+    if (!confirmed) return;
     try {
-      await deleteArtifact(deleteId);
-      setExports((prev) => prev.filter((a) => a.id !== deleteId));
+      await deleteArtifact(artifact.id);
+      setExports((prev) => prev.filter((a) => a.id !== artifact.id));
       addToast({ type: "success", title: "Deleted", description: "Artifact removed" });
     } catch (err: unknown) {
       const e = err as { message?: string };
       addToast({ type: "error", title: "Error", description: e?.message });
-    } finally {
-      setDeleteId(null);
     }
   };
 
@@ -154,19 +165,9 @@ export function ArtifactsPage() {
   }, [exports, searchQuery, dateFrom, dateTo]);
 
   return (
-    <div
-      className="flex h-full flex-col overflow-y-auto scrollbar-thin"
-      style={{ backgroundColor: "var(--color-bg-base)" }}
-    >
+    <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
       <div className="mx-auto w-full max-w-6xl px-6 py-8">
-        <div
-          className="mb-6 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4"
-          style={{
-            background:
-              "radial-gradient(circle at top, rgba(255,255,255,0.08), transparent 60%), var(--color-bg-elevated)",
-            border: "1px solid var(--color-border-default)",
-          }}
-        >
+        <div className="desktop-glass mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
           <div>
             <h1 className="text-page-heading" style={{ color: "var(--color-text-primary)" }}>
               Artifacts
@@ -222,6 +223,7 @@ export function ArtifactsPage() {
             />
             {(dateFrom || dateTo) && (
               <button
+                type="button"
                 onClick={() => {
                   setDateFrom("");
                   setDateTo("");
@@ -242,6 +244,7 @@ export function ArtifactsPage() {
         {isLoading ? (
           <div className="grid gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Loading placeholders are fixed and never reorder.
               <SkeletonArtifactCard key={i} />
             ))}
           </div>
@@ -263,14 +266,7 @@ export function ArtifactsPage() {
               const isEditing = editingId === artifact.id;
               const isLoadingChart = loadingChartId === artifact.id;
               return (
-                <div
-                  key={artifact.id}
-                  className="rounded-2xl p-5"
-                  style={{
-                    backgroundColor: "var(--color-bg-elevated)",
-                    border: "1px solid var(--color-border-default)",
-                  }}
-                >
+                <div key={artifact.id} className="desktop-list-row block">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {isEditing ? (
@@ -286,6 +282,7 @@ export function ArtifactsPage() {
                             }}
                           />
                           <button
+                            type="button"
                             onClick={() => confirmRename(artifact)}
                             className="rounded-lg p-2"
                             style={{ backgroundColor: "var(--color-accent)", color: "#fff" }}
@@ -294,6 +291,7 @@ export function ArtifactsPage() {
                             <Check size={14} />
                           </button>
                           <button
+                            type="button"
                             onClick={cancelRename}
                             className="rounded-lg p-2"
                             style={{
@@ -307,21 +305,22 @@ export function ArtifactsPage() {
                         </div>
                       ) : (
                         <p
-                          className="text-body-em truncate"
+                          className="desktop-list-title"
                           style={{ color: "var(--color-text-primary)" }}
                         >
                           {artifact.title}
                         </p>
                       )}
                       <p
-                        className="text-body mt-2"
+                        className="desktop-list-meta mt-1 truncate"
                         style={{ color: "var(--color-text-secondary)" }}
                       >
                         {artifact.filename}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="desktop-list-actions">
                       <button
+                        type="button"
                         onClick={() => handleDownload(artifact)}
                         disabled={downloadingId === artifact.id}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
@@ -336,6 +335,7 @@ export function ArtifactsPage() {
                         {downloadingId === artifact.id ? "..." : "Download"}
                       </button>
                       <button
+                        type="button"
                         onClick={() => handlePreview(artifact)}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
                         style={{
@@ -347,6 +347,7 @@ export function ArtifactsPage() {
                         Preview
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleGenerateChart(artifact)}
                         disabled={isLoadingChart}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-body-em transition-all duration-[120ms]"
@@ -361,6 +362,7 @@ export function ArtifactsPage() {
                       </button>
                       {!isEditing && (
                         <button
+                          type="button"
                           onClick={() => startRename(artifact)}
                           className="rounded-lg px-3 py-2 text-body-em"
                           style={{
@@ -372,7 +374,8 @@ export function ArtifactsPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => setDeleteId(artifact.id)}
+                        type="button"
+                        onClick={() => void handleDelete(artifact)}
                         className="rounded-lg px-3 py-2 text-body-em"
                         style={{
                           border: "1px solid var(--color-border-default)",
@@ -385,11 +388,11 @@ export function ArtifactsPage() {
                   </div>
 
                   <div
-                    className="mt-4 flex flex-wrap items-center gap-3 text-ui-label"
+                    className="desktop-list-meta mt-2 flex flex-wrap items-center gap-3"
                     style={{ color: "var(--color-text-tertiary)" }}
                   >
                     <span>{formatFileSize(artifact.file_size_bytes)}</span>
-                    <span>Created {formatAbsoluteDate(artifact.created_at)}</span>
+                    <span>Created {formatAbsoluteDateTime(artifact.created_at)}</span>
                   </div>
                 </div>
               );
@@ -397,18 +400,6 @@ export function ArtifactsPage() {
           </div>
         )}
       </div>
-
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteId(null);
-        }}
-        title="Delete artifact"
-        description="This will remove the export file from disk."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={handleDelete}
-      />
 
       <QueryResultPanel
         open={activeResult !== null}
@@ -430,14 +421,6 @@ export function ArtifactsPage() {
 }
 
 // Separate component for the preview modal to keep the main component clean
-import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 function ArtifactPreviewModal({
   open,
@@ -478,10 +461,7 @@ function ArtifactPreviewModal({
     >
       <DialogContent
         className="max-w-[95vw] w-[95vw] max-h-[95vh] h-[95vh] flex flex-col p-6"
-        style={{
-          backgroundColor: "var(--color-bg-elevated)",
-          border: "1px solid var(--color-border-default)",
-        }}
+        style={{ border: "1px solid var(--color-border-default)" }}
       >
         <DialogHeader className="flex-none">
           <DialogTitle style={{ color: "var(--color-text-primary)" }}>

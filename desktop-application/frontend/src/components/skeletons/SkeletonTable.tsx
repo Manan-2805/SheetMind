@@ -14,6 +14,7 @@ export function SkeletonTable() {
         <thead>
           <tr style={{ backgroundColor: "var(--color-bg-hover)" }}>
             {HEADER_WIDTHS.map((w, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Placeholder columns are fixed and never reorder.
               <th key={i} className="px-3 py-2 text-left" style={{ width: w }}>
                 <SkeletonText width="70%" height="11px" />
               </th>
@@ -22,6 +23,7 @@ export function SkeletonTable() {
         </thead>
         <tbody>
           {Array.from({ length: 5 }).map((_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Placeholder rows are fixed and never reorder.
             <SkeletonRow key={i} />
           ))}
         </tbody>

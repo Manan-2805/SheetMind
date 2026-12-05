@@ -17,7 +17,7 @@ export const TextWidget: React.FC<TextWidgetProps> = ({ widget, result }) => {
     let rowIdx = 0;
     if (config.textRowIndex === "last") {
       rowIdx = rows.length - 1;
-    } else if (config.textRowIndex && !isNaN(Number(config.textRowIndex))) {
+    } else if (config.textRowIndex && !Number.isNaN(Number(config.textRowIndex))) {
       rowIdx = Math.min(Math.max(0, Number(config.textRowIndex)), rows.length - 1);
     }
     const selectedRow = rows[rowIdx];
