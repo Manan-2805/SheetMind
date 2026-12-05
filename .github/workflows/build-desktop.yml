@@ -1,23 +1,21 @@
 name: Package SheetMind Desktop App
-run-name: Desktop ${{ inputs.version || github.ref_name }} on ${{ inputs.runner_label || inputs.platform || 'GitHub-hosted runners' }}
+run-name: SheetMind ${{ inputs.version }} (${{ inputs.platform }})
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       version:
         description: Desktop version to build
         required: true
-        default: '0.1.0'
       platform:
-        description: Installers to build
+        description: Desktop builds include Windows, Linux, and both Docker previews
         type: choice
-        default: all
-        options: [all, linux, windows, macos-arm64, macos-x64]
-      runner_label:
-        description: Optional label for an isolated one-job Linux or Windows runner
-        type: string
+        default: desktop
+        options: [desktop, all, linux, windows, macos-arm64, macos-x64]
+      publish:
+        description: Publish the verified bundle and replace the previous SheetMind release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,17 +26,14 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
       matrix: ${{ steps.validate.outputs.matrix }}
+      preview_version: ${{ steps.validate.outputs.preview_version }}
     steps:
-      - uses: actions/checkout@v4
-        if: github.ref_type == 'tag'
-        with:
-          fetch-depth: 0
       - name: Validate the version
         id: validate
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
-          REQUESTED_PLATFORM: ${{ inputs.platform || 'all' }}
-          RUNNER_LABEL: ${{ inputs.runner_label }}
+          REQUESTED_PLATFORM: ${{ inputs.platform }}
+          PUBLISH_RELEASE: ${{ inputs.publish }}
           TARGETS: >-
             [
               {"os":"ubuntu-22.04","platform":"linux","arch":"x64","extension":"AppImage"},
@@ -47,34 +42,35 @@ jobs:
               {"os":"macos-15-intel","platform":"macos","arch":"x64","extension":"dmg"}
             ]
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            version=${GITHUB_REF_NAME#v}
-            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          else
-            version=$REQUESTED_VERSION
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Run the packaging workflow on main." >&2
+            exit 1
           fi
-          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ ! "$REQUESTED_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Use a version such as 1.2.3." >&2
             exit 1
           fi
-          if [[ -n "$RUNNER_LABEL" ]]; then
-            if [[ "$GITHUB_REF" != refs/heads/main || ! "$REQUESTED_PLATFORM" =~ ^(linux|windows)$ ||
-              ! "$RUNNER_LABEL" =~ ^sheetmind-${REQUESTED_PLATFORM}-[0-9a-f]{16}$ ]]; then
-              echo "Dispatch on main and use a one-job runner label matching the Linux or Windows target." >&2
-              exit 1
-            fi
+          if [[ "$REQUESTED_PLATFORM" == desktop || "$REQUESTED_PLATFORM" == all ]]; then
+            echo "preview_version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
+          elif [[ "$PUBLISH_RELEASE" == true ]]; then
+            echo "Select desktop or all to publish the complete release." >&2
+            exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" --arg label "$RUNNER_LABEL" '
+          echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -ce --arg platform "$REQUESTED_PLATFORM" '
             {include: map(select(
-              $platform == "all" or .platform == $platform or (.platform + "-" + .arch) == $platform
-            ) | if $label == "" then . else .os = $label end)}
+              $platform == "all" or ($platform == "desktop" and .platform != "macos")
+              or .platform == $platform or (.platform + "-" + .arch) == $platform
+            ))}
             | select(.include | length > 0)
           ' <<< "$TARGETS")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   checks:
+    needs: version
     uses: ./.github/workflows/desktop-checks.yml
+    with:
+      preview_version: ${{ needs.version.outputs.preview_version }}
 
   build:
     name: Package ${{ matrix.platform }} ${{ matrix.arch }}
@@ -101,40 +97,47 @@ jobs:
           python-version: '3.11'
       - uses: astral-sh/setup-uv@v5
       - name: Install Linux build tools
-        if: runner.os == 'Linux' && inputs.runner_label == ''
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y patchelf xvfb
       - name: Build installer
         shell: bash
         run: make "desktop-build-$PLATFORM" POWERSHELL=pwsh
       - name: Smoke-test Linux AppImage
         if: runner.os == 'Linux'
-        env:
-          SHEETMIND_SMOKE_NO_SANDBOX: ${{ inputs.runner_label != '' && '1' || '0' }}
-        run: xvfb-run -a node desktop-application/scripts/smoke_appimage.mjs desktop-application/electron/dist/*.AppImage
+        run: xvfb-run -a node desktop-application/scripts/smoke_installer.mjs desktop-application/electron/dist/*.AppImage
+      - name: Smoke-test Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node desktop-application/scripts/smoke_installer.mjs desktop-application/electron/dist/*-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: sheetmind-installer-${{ matrix.platform }}-${{ matrix.arch }}
           path: desktop-application/electron/dist/SheetMind-*.${{ matrix.extension }}
           if-no-files-found: error
           compression-level: 0
+          retention-days: 1
 
   release:
-    needs: build
-    if: github.ref_type == 'tag'
+    needs: [version, checks, build]
+    if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: sheetmind-published-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: sheetmind-installer-*
+          pattern: sheetmind-*
           merge-multiple: true
-          path: installers
+          path: release-files
       - name: Publish the verified installers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd installers
-          sha256sum SheetMind-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" SheetMind-* SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATFORM: ${{ inputs.platform }}
+        run: bash scripts/publish_release.sh release-files

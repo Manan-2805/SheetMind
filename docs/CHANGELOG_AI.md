@@ -91,3 +91,4 @@
 - Use the macOS 26 ARM runner and allow an individual macOS architecture to be retried after a runner cancellation.
 - Set desktop build defaults to the pre-1.0 version `0.1.0` and support manual packaging on isolated one-job runners. Add a Linux runner launcher that dispatches a trusted `main` build.
 - Install runner image prerequisites noninteractively so the Docker build completes without a time-zone prompt.
+- Build versions only on manual runs from `main`. Smoke-test the installed Windows and Linux apps, export the two checked Docker previews, and keep the latest workflow-managed release after explicit publication. Use hosted runners for packaging.

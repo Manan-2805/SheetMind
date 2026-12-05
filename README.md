@@ -58,12 +58,28 @@ Run one of these commands on its matching OS. The output goes to `desktop-applic
 | macOS | `make desktop-build-macos VERSION=0.1.0` | Xcode Command Line Tools on the target CPU architecture |
 | Windows | `make desktop-build-windows VERSION=0.1.0` | PowerShell, a Nuitka-supported C compiler, and Windows Developer Mode for packaging symlinks |
 
-The [repository checks](https://github.com/Manan-2805/SheetMind/actions/workflows/desktop-checks.yml) run on pull requests and pushes to `main`. The [desktop packaging workflow](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml) produces Linux x64, Windows x64, and two macOS installers. Run it manually to download test artifacts from Actions, or tag a verified commit on `main` with `vMAJOR.MINOR.PATCH` to publish the installers and checksums as a GitHub Release. Web deployments use Compose and local images.
+The [repository checks](https://github.com/Manan-2805/SheetMind/actions/workflows/desktop-checks.yml) run on pull requests and pushes to `main`.
 
-### Build on your Linux machine through Actions
+### Build or publish a version
 
-1. On Linux x64, install Docker and GitHub CLI, and authenticate `gh` with repository administrator access. Check out the current `main` branch.
-2. Run `bash desktop-application/scripts/run_linux_github_runner.sh 0.1.0` from the repository root. It builds an Ubuntu 22.04 container, dispatches a Linux-only workflow on `main`, and registers a runner for one job. Keep the terminal open until the job ends.
-3. Open the packaging workflow in GitHub Actions, choose the run printed by the script, and download `sheetmind-installer-linux-x64`. Mark the extracted AppImage executable with `chmod +x`.
+1. Open the [desktop packaging workflow](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml), select **Run workflow**, and choose `main`.
+2. Enter the version, such as `0.1.0`. Choose `desktop` for Windows x64, Linux x64, and both Docker previews, or `all` to include both macOS installers. Individual platforms are available for test builds.
+3. Leave **Publish** off to download the test artifacts from Actions within one day. Enable it to publish the verified bundle and its `SHA256SUMS` as a GitHub Release. Once the new release is available, the workflow removes the previous releases and tags it created.
 
-The runner uses a unique label and an isolated non-root container with no host mounts. GitHub removes its registration after the job. Pull request checks use GitHub-hosted runners.
+### Run the downloaded Docker previews
+
+For a Linux x64 Docker engine, replace `0.1.0` with the downloaded version:
+
+```sh
+docker image load -i SheetMind-0.1.0-web-preview-linux-amd64.tar.gz
+docker image load -i SheetMind-0.1.0-desktop-preview-linux-amd64.tar.gz
+docker run --rm -p 127.0.0.1:8000:80 sheetmind-web-preview:0.1.0
+```
+
+In another terminal, start the desktop preview:
+
+```sh
+docker run --rm -p 127.0.0.1:4173:4173 sheetmind-desktop-preview:0.1.0
+```
+
+Open `http://localhost:8000` for the product site and docs, or `http://localhost:4173` for the desktop workspace. The web preview serves static pages. Use the Compose stack for the web API and PostgreSQL.

@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      preview_version:
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -42,6 +46,25 @@ jobs:
       - name: Verify Docker preview
         working-directory: desktop-application
         run: docker compose -p sheetmind-desktop-preview -f compose.preview.yml exec -T preview python -B - < scripts/smoke_preview.py
+      - name: Export the verified desktop preview
+        if: inputs.preview_version != ''
+        working-directory: desktop-application
+        shell: bash
+        env:
+          VERSION: ${{ inputs.preview_version }}
+        run: |
+          source=$(docker compose -p sheetmind-desktop-preview -f compose.preview.yml config --images)
+          image="sheetmind-desktop-preview:$VERSION"
+          docker image tag "$source" "$image"
+          docker image save "$image" | gzip -n > "$RUNNER_TEMP/SheetMind-$VERSION-desktop-preview-linux-amd64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview_version != ''
+        with:
+          name: sheetmind-preview-desktop
+          path: ${{ runner.temp }}/SheetMind-${{ inputs.preview_version }}-desktop-preview-linux-amd64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   web:
     runs-on: ubuntu-latest
@@ -58,3 +81,29 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v5
       - run: make web-setup-local web-check web-build-ui
+      - name: Build and verify the web preview
+        if: inputs.preview_version != ''
+        run: |
+          make web-preview
+          curl --fail --silent --show-error http://127.0.0.1:8000/nginx-health
+          curl --fail --silent --show-error http://127.0.0.1:8000/docs | grep -F 'SheetMind'
+      - name: Export the verified web preview
+        if: inputs.preview_version != ''
+        working-directory: web-application
+        shell: bash
+        env:
+          COMPOSE_DISABLE_ENV_FILE: '1'
+          VERSION: ${{ inputs.preview_version }}
+        run: |
+          source=$(docker compose -p sheetmind-web-preview -f compose.preview.yml config --images)
+          image="sheetmind-web-preview:$VERSION"
+          docker image tag "$source" "$image"
+          docker image save "$image" | gzip -n > "$RUNNER_TEMP/SheetMind-$VERSION-web-preview-linux-amd64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview_version != ''
+        with:
+          name: sheetmind-preview-web
+          path: ${{ runner.temp }}/SheetMind-${{ inputs.preview_version }}-web-preview-linux-amd64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
