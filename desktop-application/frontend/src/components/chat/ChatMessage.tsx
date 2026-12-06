@@ -435,7 +435,7 @@ export function ChatMessage({
         {/* Render Auto Chart */}
         {chartUrl && (
           <div
-            className="mt-4 border rounded-xl overflow-hidden p-4 flex flex-col items-center justify-center bg-[#1E1E1E]/50 backdrop-blur-md animate-in fade-in"
+            className="mt-4 border rounded-xl overflow-hidden p-4 flex flex-col items-center justify-center bg-bg-elevated animate-in fade-in"
             style={{ borderColor: "var(--color-border-default)" }}
           >
             <span
@@ -471,7 +471,7 @@ export function ChatMessage({
               style={{ borderColor: "var(--color-border-default)", height: "300px" }}
             >
               {isLoadingData && (
-                <div className="absolute inset-0 bg-black/30 backdrop-blur-sm z-10 flex items-center justify-center">
+                <div className="absolute inset-0 material-scrim z-10 flex items-center justify-center">
                   <span className="text-body font-medium text-white">Loading page...</span>
                 </div>
               )}

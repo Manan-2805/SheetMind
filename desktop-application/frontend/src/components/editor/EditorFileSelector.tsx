@@ -23,7 +23,7 @@ export function EditorFileSelector({
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <div className="desktop-glass w-full max-w-[520px] rounded-2xl p-8">
+        <div className="material-surface w-full max-w-[520px] rounded-2xl p-8">
           <div className="flex flex-col items-center text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-subtle">
               <TableProperties className="h-6 w-6 text-accent" />
@@ -48,7 +48,7 @@ export function EditorFileSelector({
 
   return (
     <div className="flex flex-1 items-center justify-center p-8">
-      <div className="desktop-glass w-full max-w-[520px] rounded-2xl p-8">
+      <div className="material-surface w-full max-w-[520px] rounded-2xl p-8">
         <div className="flex flex-col items-center text-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-subtle">
             <TableProperties className="h-6 w-6 text-accent" />

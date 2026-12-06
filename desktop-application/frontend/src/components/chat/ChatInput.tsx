@@ -139,7 +139,7 @@ export function ChatInput({
         </div>
       )}
 
-      <div className="desktop-glass rounded-2xl focus-within:ring-2 focus-within:ring-[color:var(--color-accent)]">
+      <div className="material-surface rounded-2xl focus-within:ring-2 focus-within:ring-[color:var(--color-accent)]">
         <div className="flex items-start gap-2 px-4 py-3">
           <button
             type="button"

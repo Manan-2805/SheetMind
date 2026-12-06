@@ -20,7 +20,8 @@
     "noFallthroughCasesInSwitch": true,
     /* Path aliases */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@materials/*": ["../../ui-materials/*"]
     }
   },
   "include": ["src"]

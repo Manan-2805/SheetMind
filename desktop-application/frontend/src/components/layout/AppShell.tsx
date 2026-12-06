@@ -182,7 +182,10 @@ export function AppShell() {
             onSelectSession={handleSelectSession}
             onSessionChanged={loadSessions}
           />
-          <main className="desktop-glass desktop-content flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl">
+          <main
+            inert={activeDrawer !== null}
+            className="desktop-content flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl"
+          >
             <Routes>
               <Route path="/data-sources" element={<DataSourcesPage />} />
               <Route path="/saved-queries" element={<SavedQueriesPage />} />

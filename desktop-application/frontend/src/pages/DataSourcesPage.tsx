@@ -465,7 +465,7 @@ export function DataSourcesPage() {
         {isLoading ? (
           <SkeletonTable />
         ) : filteredSources.length === 0 ? (
-          <div className="desktop-glass rounded-xl py-16 text-center">
+          <div className="material-surface rounded-xl py-16 text-center">
             <p className="text-body" style={{ color: "var(--color-text-tertiary)" }}>
               {searchQuery
                 ? "No matching data sources found."
@@ -473,10 +473,10 @@ export function DataSourcesPage() {
             </p>
           </div>
         ) : (
-          <div className="desktop-glass flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl">
+          <div className="material-surface flex-1 min-h-0 overflow-y-auto scrollbar-thin rounded-xl">
             <table className="w-full border-collapse sticky-header">
               <thead>
-                <tr className="desktop-overlay sticky top-0 z-10">
+                <tr className="material-popover sticky top-0 z-10">
                   <th
                     className="px-4 py-3 text-left w-12"
                     style={{ borderBottom: "1px solid var(--color-border-default)" }}
@@ -639,7 +639,7 @@ export function DataSourcesPage() {
                           {formatAbsoluteDateTime(src.uploaded_at)}
                         </td>
                         <td className="px-4 py-2">
-                          <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]">
+                          <div className="flex items-center gap-2">
                             {src.status === "completed" && (
                               <>
                                 <button
@@ -797,6 +797,7 @@ export function DataSourcesPage() {
                 type="button"
                 key={tab}
                 onClick={() => setUploadTab(tab)}
+                aria-pressed={uploadTab === tab}
                 className="flex-1 rounded-lg py-2 text-xs font-semibold capitalize transition-all"
                 style={{
                   backgroundColor: uploadTab === tab ? "var(--color-bg-elevated)" : "transparent",

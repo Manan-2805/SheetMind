@@ -15,9 +15,13 @@ export default defineConfig({
     react(),
   ],
   resolve: {
-    alias: { '@': path.resolve(__dirname, './src') },
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+      '@materials': path.resolve(__dirname, '../../ui-materials'),
+    },
   },
   server: {
+    fs: { allow: [__dirname, path.resolve(__dirname, '../../ui-materials')] },
     port: 5173,
     host: '0.0.0.0',
     proxy: {

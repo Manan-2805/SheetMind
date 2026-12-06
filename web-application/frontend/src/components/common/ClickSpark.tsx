@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'framer-motion';
 import type React from 'react';
 import { useEffect, useRef } from 'react';
 
@@ -33,6 +34,7 @@ export default function ClickSpark({
   extraScale = 1.0,
   children,
 }: ClickSparkProps) {
+  const reduceMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sparksRef = useRef<Spark[]>([]);
@@ -59,7 +61,7 @@ export default function ClickSpark({
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [reduceMotion]);
 
   const animate = (timestamp: number) => {
     const canvas = canvasRef.current;
@@ -162,7 +164,13 @@ export default function ClickSpark({
 
   return (
     <div ref={containerRef} onMouseDown={handleMouseDown} className="relative w-full h-full">
-      <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none z-50 w-full h-full" />
+      {!reduceMotion && (
+        <canvas
+          inert
+          ref={canvasRef}
+          className="absolute inset-0 pointer-events-none z-50 w-full h-full"
+        />
+      )}
       {children}
     </div>
   );

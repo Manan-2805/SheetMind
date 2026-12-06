@@ -52,7 +52,7 @@ export function ChatContextIndicator({ sessionId, question, sheetIds, lastUsage,
               : ""}
         {lastUsage?.compacted && " · Earlier context was compacted in the previous reply"}
       </summary>
-      <div className="desktop-glass mt-2 grid gap-1 rounded-lg px-3 py-2">
+      <div className="material-surface mt-2 grid gap-1 rounded-lg px-3 py-2">
         <p>
           Estimated input {current.estimated_input_tokens.toLocaleString()} /{" "}
           {current.input_budget.toLocaleString()} tokens.

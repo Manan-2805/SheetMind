@@ -31,7 +31,7 @@ function WorkspaceStartup() {
     <AppShell />
   ) : (
     <main className="desktop-workspace grid h-full place-items-center">
-      <output className="desktop-glass flex items-center gap-3 rounded-2xl px-6 py-4">
+      <output className="material-surface flex items-center gap-3 rounded-2xl px-6 py-4">
         <LoaderCircle className="size-5 animate-spin text-accent" aria-hidden="true" />
         Preparing your workspace
       </output>

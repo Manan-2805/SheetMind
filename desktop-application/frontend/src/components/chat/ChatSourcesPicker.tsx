@@ -55,7 +55,7 @@ export function ChatSourcesPicker({ files, selected, disabled, onApply }: ChatSo
     <div className="relative mb-2">
       <button
         type="button"
-        className="desktop-glass inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-1.5 text-ui-label text-text-primary hover:bg-bg-hover disabled:opacity-60"
+        className="material-surface inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-1.5 text-ui-label text-text-primary hover:bg-bg-hover disabled:opacity-60"
         aria-controls={draft ? panelId : undefined}
         aria-expanded={draft !== null}
         disabled={disabled || applying}

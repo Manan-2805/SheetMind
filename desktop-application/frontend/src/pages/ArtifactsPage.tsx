@@ -167,7 +167,7 @@ export function ArtifactsPage() {
   return (
     <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
       <div className="mx-auto w-full max-w-6xl px-6 py-8">
-        <div className="desktop-glass mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
+        <div className="material-surface mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
           <div>
             <h1 className="text-page-heading" style={{ color: "var(--color-text-primary)" }}>
               Artifacts

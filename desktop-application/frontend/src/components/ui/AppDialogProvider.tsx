@@ -50,7 +50,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
       {children}
       <dialog
         ref={dialog}
-        className="desktop-app-dialog"
+        className="desktop-app-dialog material-popover material-dialog"
         aria-labelledby="app-dialog-title"
         aria-describedby="app-dialog-description"
         onKeyDown={(event) => {

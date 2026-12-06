@@ -112,7 +112,10 @@ export function ModelSettings({ profiles, activeId, onUpdate }: ModelSettingsPro
   };
 
   return (
-    <section aria-labelledby="settings-models" className="desktop-glass space-y-4 rounded-2xl p-5">
+    <section
+      aria-labelledby="settings-models"
+      className="material-surface space-y-4 rounded-2xl p-5"
+    >
       <header className="flex items-center justify-between gap-3">
         <h2 id="settings-models" className="text-panel-heading font-semibold">
           Models

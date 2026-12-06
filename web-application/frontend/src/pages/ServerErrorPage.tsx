@@ -1,24 +1,17 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 
+import { ScenicBackdrop } from '@/components/common/ScenicBackdrop';
+
 export default function ServerErrorPage() {
+  const reduceMotion = useReducedMotion();
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-[#0c0c0c] text-white px-6">
-      {/* Global background video */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
-        <video
-          autoPlay
-          loop
-          muted
-          playsInline
-          className="w-full h-full object-cover pointer-events-none"
-          src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260508_064122_c4750c0e-7476-4b44-94a2-a85a65c63bf2.mp4"
-        />
-      </div>
+    <main className="relative min-h-screen flex items-center justify-center bg-[#0c0c0c] text-white px-6">
+      <ScenicBackdrop />
 
       <motion.div
-        className="relative z-10 w-full max-w-[460px] p-10 md:p-12 liquid-glass border border-white/10 bg-[#0e1014]/65 backdrop-blur-2xl text-white shadow-2xl rounded-3xl flex flex-col items-center text-center"
-        initial={{ opacity: 0, y: 20 }}
+        className="relative z-10 w-full max-w-[460px] p-10 md:p-12 material-surface text-white shadow-2xl rounded-3xl flex flex-col items-center text-center"
+        initial={reduceMotion ? false : { opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, ease: 'easeOut' }}
       >
@@ -33,8 +26,9 @@ export default function ServerErrorPage() {
         </p>
         <div className="mt-8 flex gap-4 w-full">
           <button
+            type="button"
             onClick={() => window.location.reload()}
-            className="flex-1 rounded-full py-2.5 text-sm font-medium bg-brand hover:bg-brand/90 text-white transition-all text-center"
+            className="flex-1 rounded-full py-2.5 text-sm font-medium bg-[#7241d7] hover:bg-[#6834cb] text-white transition-all text-center"
           >
             Try Again
           </button>
@@ -46,6 +40,6 @@ export default function ServerErrorPage() {
           </Link>
         </div>
       </motion.div>
-    </div>
+    </main>
   );
 }

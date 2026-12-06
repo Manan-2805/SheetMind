@@ -135,7 +135,7 @@ export const DashboardsPage: React.FC = () => {
       {/* Left Collapsible Sidebar */}
       <div
         className={`border-r border-border flex flex-col transition-all duration-300 relative shrink-0 ${
-          sidebarOpen ? "w-80" : "w-0 border-r-0"
+          sidebarOpen ? "w-[min(16rem,calc(100%-2rem))] lg:w-80" : "w-0 border-r-0"
         }`}
       >
         {sidebarOpen && (
@@ -159,6 +159,7 @@ export const DashboardsPage: React.FC = () => {
                 <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
                 <input
                   type="text"
+                  aria-label="Search dashboards"
                   placeholder="Search..."
                   value={search}
                   onChange={handleSearch}
@@ -168,6 +169,7 @@ export const DashboardsPage: React.FC = () => {
 
               <div className="flex space-x-2">
                 <select
+                  aria-label="Filter dashboards"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
                   className="flex-1 bg-background border border-input rounded-md px-2 py-1 text-xs outline-none cursor-pointer font-medium"
@@ -177,6 +179,7 @@ export const DashboardsPage: React.FC = () => {
                   <option value="recent">Recent</option>
                 </select>
                 <select
+                  aria-label="Sort dashboards"
                   value={sort}
                   onChange={(e) => setSort(e.target.value)}
                   className="flex-1 bg-background border border-input rounded-md px-2 py-1 text-xs outline-none cursor-pointer font-medium"
@@ -244,15 +247,17 @@ export const DashboardsPage: React.FC = () => {
         {/* Sidebar Toggle Handle */}
         <button
           type="button"
+          aria-label={sidebarOpen ? "Hide dashboard list" : "Show dashboard list"}
+          aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="absolute -right-3 top-1/2 transform -translate-y-1/2 desktop-overlay border border-border rounded-full p-0.5 z-20 shadow-md hover:bg-muted transition-colors"
+          className="absolute -right-6 top-1/2 z-20 grid size-6 -translate-y-1/2 place-items-center rounded-r-md border border-border material-popover shadow-md hover:bg-muted transition-colors"
         >
           {sidebarOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
         </button>
       </div>
 
       {/* Right Details Panel */}
-      <div className="flex-1 h-full overflow-hidden flex flex-col">
+      <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
         {selectedId ? (
           <DashboardView
             dashboardId={selectedId}

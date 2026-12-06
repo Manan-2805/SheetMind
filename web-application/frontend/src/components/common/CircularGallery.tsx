@@ -1,5 +1,6 @@
+import { useReducedMotion } from 'framer-motion';
 import { Camera, Mesh, Plane, Program, Renderer, Texture, Transform } from 'ogl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type GL = Renderer['gl'];
 
@@ -418,6 +419,7 @@ class App {
   screen!: { width: number; height: number };
   viewport!: { width: number; height: number };
   raf: number = 0;
+  private visibilityObserver: IntersectionObserver;
 
   boundOnResize!: () => void;
   boundOnWheel!: (e: Event) => void;
@@ -451,7 +453,15 @@ class App {
     this.onResize();
     this.createGeometry();
     this.createMedias(items, bend, textColor, borderRadius, font);
-    this.update();
+    this.visibilityObserver = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        if (!this.raf) this.update();
+      } else {
+        window.cancelAnimationFrame(this.raf);
+        this.raf = 0;
+      }
+    });
+    this.visibilityObserver.observe(container);
     this.addEventListeners();
   }
 
@@ -633,27 +643,28 @@ class App {
     this.boundOnTouchMove = this.onTouchMove.bind(this);
     this.boundOnTouchUp = this.onTouchUp.bind(this);
     window.addEventListener('resize', this.boundOnResize);
-    window.addEventListener('mousewheel', this.boundOnWheel);
-    window.addEventListener('wheel', this.boundOnWheel);
-    window.addEventListener('mousedown', this.boundOnTouchDown);
+    this.container.addEventListener('wheel', this.boundOnWheel, { passive: true });
+    this.container.addEventListener('mousedown', this.boundOnTouchDown);
     window.addEventListener('mousemove', this.boundOnTouchMove);
     window.addEventListener('mouseup', this.boundOnTouchUp);
-    window.addEventListener('touchstart', this.boundOnTouchDown);
-    window.addEventListener('touchmove', this.boundOnTouchMove);
+    this.container.addEventListener('touchstart', this.boundOnTouchDown, { passive: true });
+    window.addEventListener('touchmove', this.boundOnTouchMove, { passive: true });
+    window.addEventListener('touchcancel', this.boundOnTouchUp);
     window.addEventListener('touchend', this.boundOnTouchUp);
   }
 
   destroy() {
+    this.visibilityObserver.disconnect();
     window.cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.boundOnResize);
-    window.removeEventListener('mousewheel', this.boundOnWheel);
-    window.removeEventListener('wheel', this.boundOnWheel);
-    window.removeEventListener('mousedown', this.boundOnTouchDown);
+    this.container.removeEventListener('wheel', this.boundOnWheel);
+    this.container.removeEventListener('mousedown', this.boundOnTouchDown);
     window.removeEventListener('mousemove', this.boundOnTouchMove);
     window.removeEventListener('mouseup', this.boundOnTouchUp);
-    window.removeEventListener('touchstart', this.boundOnTouchDown);
+    this.container.removeEventListener('touchstart', this.boundOnTouchDown);
     window.removeEventListener('touchmove', this.boundOnTouchMove);
     window.removeEventListener('touchend', this.boundOnTouchUp);
+    window.removeEventListener('touchcancel', this.boundOnTouchUp);
     if (this.renderer?.gl?.canvas.parentNode) {
       this.renderer.gl.canvas.parentNode.removeChild(this.renderer.gl.canvas as HTMLCanvasElement);
     }
@@ -680,24 +691,58 @@ export default function CircularGallery({
   scrollEase = 0.05,
 }: CircularGalleryProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
-    if (!containerRef.current) return;
-    const app = new App(containerRef.current, {
-      items,
-      bend,
-      textColor,
-      borderRadius,
-      font,
-      scrollSpeed,
-      scrollEase,
-    });
+    if (reduceMotion || !containerRef.current) return;
+    const container = containerRef.current;
+    let app: App | undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        try {
+          app = new App(container, {
+            items,
+            bend,
+            textColor,
+            borderRadius,
+            font,
+            scrollSpeed,
+            scrollEase,
+          });
+        } catch {
+          setFailed(true);
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    observer.observe(container);
     return () => {
-      app.destroy();
+      observer.disconnect();
+      app?.destroy();
     };
-  }, [items, bend, textColor, borderRadius, font, scrollSpeed, scrollEase]);
-  return (
+  }, [items, bend, textColor, borderRadius, font, scrollSpeed, scrollEase, reduceMotion]);
+  return reduceMotion || failed ? (
+    <ul aria-label="Gallery previews" className="grid list-none grid-cols-2 gap-3 md:grid-cols-3">
+      {items?.map(({ image, text }) => (
+        <li key={text} className="material-surface self-center overflow-hidden rounded-xl">
+          <img
+            src={image}
+            alt=""
+            loading="lazy"
+            width={800}
+            height={600}
+            className="aspect-[4/3] w-full object-cover"
+          />
+          <p className="p-3 text-sm font-semibold">{text}</p>
+        </li>
+      ))}
+    </ul>
+  ) : (
     <div
-      className="w-full h-full overflow-hidden cursor-grab active:cursor-grabbing"
+      className="h-[350px] w-full touch-pan-y overflow-hidden cursor-grab active:cursor-grabbing md:h-[550px]"
       ref={containerRef}
     />
   );

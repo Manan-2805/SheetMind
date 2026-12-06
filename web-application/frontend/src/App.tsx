@@ -51,11 +51,14 @@ const DataManagementPage = lazy(() => import('@/pages/docs/settings/DataManageme
 function LoadingFallback() {
   return (
     <div
+      role="status"
+      aria-label="Loading page"
       className="fixed inset-0 flex items-center justify-center"
       style={{ backgroundColor: 'var(--color-bg-base)' }}
     >
       <div
-        className="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent"
+        aria-hidden="true"
+        className="h-8 w-8 motion-safe:animate-spin rounded-full border-2 border-t-transparent"
         style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }}
       />
     </div>

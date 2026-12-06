@@ -1,4 +1,4 @@
-import { Sparkles, X } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { exportMessage, getMessageData, setMessageFeedback } from "@/api/chatApi";
 import { getDataSources } from "@/api/dataSourcesApi";
@@ -12,6 +12,7 @@ import { FeedbackModal } from "@/components/chat/FeedbackModal";
 import { RegenerateModal } from "@/components/chat/RegenerateModal";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonChatMessage } from "@/components/skeletons/SkeletonChatMessage";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
@@ -80,7 +81,7 @@ export function ChatPage({
   onFollowupClick,
   sqlRetryStatus,
 }: ChatPageProps) {
-  const focusOnMount = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  const saveNameInput = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const [inputValue, setInputValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -579,7 +580,7 @@ export function ChatPage({
             >
               <div className="mx-auto max-w-3xl">
                 {isLoadingOlder && (
-                  <output className="desktop-overlay absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg px-3 py-1 text-ui-label">
+                  <output className="material-popover absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg px-3 py-1 text-ui-label">
                     Loading older messages…
                   </output>
                 )}
@@ -630,7 +631,7 @@ export function ChatPage({
                 ))}
                 {sqlRetryStatus && (
                   <div
-                    className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl backdrop-blur-md animate-pulse"
+                    className="mb-4 flex items-center justify-between gap-3 p-4 rounded-xl animate-pulse"
                     style={{
                       backgroundColor: "rgba(239, 68, 68, 0.1)",
                       border: "1px solid rgba(239, 68, 68, 0.2)",
@@ -655,7 +656,7 @@ export function ChatPage({
             {loadedQuestions.length >= 8 && (
               <nav
                 aria-label="Loaded chat questions"
-                className="desktop-glass absolute right-2 top-12 hidden max-h-[65%] overflow-auto rounded-full px-1 py-2 md:block"
+                className="material-surface absolute right-2 top-12 hidden max-h-[65%] overflow-auto rounded-full px-1 py-2 md:block"
               >
                 {loadedQuestions.map((question) => (
                   <button
@@ -665,7 +666,7 @@ export function ChatPage({
                     aria-current={activeDot === question.id}
                     title={question.content}
                     aria-label={question.content.slice(0, 140)}
-                    className="grid size-5 place-items-center rounded-full hover:bg-bg-hover"
+                    className="grid size-6 place-items-center rounded-full hover:bg-bg-hover"
                   >
                     <span
                       className={
@@ -681,7 +682,7 @@ export function ChatPage({
             {(showLatest || hasNewerMessages) && (
               <button
                 type="button"
-                className="desktop-glass absolute right-5 bottom-3 rounded-full px-4 py-2 text-ui-label"
+                className="material-surface absolute right-5 bottom-3 rounded-full px-4 py-2 text-ui-label"
                 onClick={jumpToLatest}
               >
                 Jump to latest
@@ -736,48 +737,16 @@ export function ChatPage({
 
       {/* SQL Modal */}
       {sqlModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
-          style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSqlModal(null);
+          }}
         >
-          <button
-            type="button"
-            aria-label="Dismiss SQL preview"
-            className="absolute inset-0"
-            onClick={() => setSqlModal(null)}
-          />
-          <div
-            className="desktop-overlay relative w-full max-w-2xl rounded-xl overflow-hidden"
-            style={{
-              border: "1px solid var(--color-border-default)",
-              boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
-            }}
-          >
-            <div
-              className="flex items-center justify-between px-5 py-4"
-              style={{ borderBottom: "1px solid var(--color-border-default)" }}
-            >
-              <h3 className="text-panel-heading" style={{ color: "var(--color-text-primary)" }}>
-                Generated SQL
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSqlModal(null)}
-                className="rounded-md p-1 transition-colors"
-                style={{ color: "var(--color-text-tertiary)" }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.backgroundColor =
-                    "var(--color-bg-hover)";
-                  (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-primary)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent";
-                  (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-tertiary)";
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
+          <DialogContent className="w-full max-w-2xl gap-0 p-0">
+            <DialogTitle className="border-b border-border-default px-5 py-4 pr-14 text-panel-heading">
+              Generated SQL
+            </DialogTitle>
             <div className="p-5 overflow-x-auto">
               <pre
                 className="whitespace-pre-wrap break-all rounded-lg p-4"
@@ -826,55 +795,22 @@ export function ChatPage({
                 Close
               </button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Save Query Modal */}
       {saveModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
-          style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSaveModal(null);
+          }}
         >
-          <button
-            type="button"
-            aria-label="Dismiss save query"
-            className="absolute inset-0"
-            onClick={() => setSaveModal(null)}
-          />
-          <div
-            className="desktop-overlay relative w-full max-w-md rounded-xl overflow-hidden"
-            style={{
-              border: "1px solid var(--color-border-default)",
-              boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
-            }}
-          >
-            <div
-              className="flex items-center justify-between px-5 py-4"
-              style={{ borderBottom: "1px solid var(--color-border-default)" }}
-            >
-              <h3 className="text-panel-heading" style={{ color: "var(--color-text-primary)" }}>
-                Save Query
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSaveModal(null)}
-                className="rounded-md p-1 transition-colors"
-                style={{ color: "var(--color-text-tertiary)" }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.backgroundColor =
-                    "var(--color-bg-hover)";
-                  (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-primary)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent";
-                  (e.currentTarget as HTMLButtonElement).style.color = "var(--color-text-tertiary)";
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
+          <DialogContent className="w-full max-w-md gap-0 p-0" initialFocus={saveNameInput}>
+            <DialogTitle className="border-b border-border-default px-5 py-4 pr-14 text-panel-heading">
+              Save Query
+            </DialogTitle>
             <div className="p-5 flex flex-col gap-4">
               <div>
                 <label
@@ -891,8 +827,8 @@ export function ChatPage({
                     value={saveLabel}
                     onChange={(e) => setSaveLabel(e.target.value)}
                     placeholder="e.g. Top customers by revenue"
-                    ref={focusOnMount}
-                    className="flex-1 rounded-lg px-3 py-2 text-body outline-none"
+                    ref={saveNameInput}
+                    className="desktop-field min-w-0 flex-1 rounded-lg px-3 py-2 text-body"
                     style={{
                       backgroundColor: "var(--color-bg-hover)",
                       border: "1px solid var(--color-border-default)",
@@ -990,8 +926,8 @@ export function ChatPage({
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {activeResult && (

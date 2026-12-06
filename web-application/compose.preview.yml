@@ -2,6 +2,8 @@ services:
   preview:
     build:
       context: ./frontend
+      additional_contexts:
+        ui_materials: ../ui-materials
       target: production
     init: true
     ports:

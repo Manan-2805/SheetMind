@@ -24,7 +24,7 @@ export function EditorDiffTable({
   const isStale = change.status === "stale";
 
   return (
-    <div className="flex h-full flex-col overflow-hidden desktop-blur">
+    <div className="flex h-full flex-col overflow-hidden">
       {/* Header Bar */}
       <div className="flex h-12 items-center justify-between px-4 border-b border-border-default">
         <div className="flex items-center gap-3">
@@ -88,7 +88,7 @@ export function EditorDiffTable({
       {/* Diff Table */}
       <div className="flex-1 overflow-auto bg-bg-base">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="desktop-overlay sticky top-0 z-10 shadow-sm">
+          <thead className="material-popover sticky top-0 z-10 shadow-sm">
             <tr className="border-b border-border-default">
               <th className="py-2 px-3 font-semibold text-tertiary w-16">Row #</th>
               <th className="py-2 px-3 font-semibold text-tertiary">Column</th>

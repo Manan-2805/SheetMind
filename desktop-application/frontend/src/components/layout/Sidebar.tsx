@@ -1,3 +1,4 @@
+import { mountRefraction } from "@materials/refraction";
 import {
   Bookmark,
   Clock,
@@ -9,6 +10,7 @@ import {
   Settings,
   TableProperties,
 } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import logo from "@/assets/logo.png";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -48,7 +50,7 @@ function SidebarButton({ icon: Icon, label, isActive, onClick }: SidebarButtonPr
             type="button"
             onClick={onClick}
             className={cn(
-              "flex size-9 items-center justify-center rounded-lg border transition-colors",
+              "flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors",
               isActive
                 ? "border-accent-border bg-accent-subtle"
                 : "border-transparent hover:bg-bg-hover"
@@ -83,13 +85,23 @@ export function Sidebar({
   onDrawerToggle,
   onNewChat,
 }: SidebarProps) {
+  const rail = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (rail.current) return mountRefraction(rail.current);
+  }, []);
+
   const handleLogout = () => {
     localStorage.removeItem("sheetmind-username");
     window.location.reload();
   };
 
   return (
-    <div className="desktop-glass flex h-full w-14 shrink-0 flex-col items-center gap-1 rounded-2xl py-3">
+    <nav
+      ref={rail}
+      aria-label="Workspace navigation"
+      className="desktop-navigation material-lens flex h-full w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto rounded-2xl py-3"
+    >
       <img
         src={logo}
         alt="SheetMind"
@@ -158,15 +170,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={handleLogout}
-              className="flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-[120ms] active:scale-[0.97]"
-              style={{ color: "var(--desktop-nav-icon)" }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.backgroundColor =
-                  "var(--color-bg-hover)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent";
-              }}
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-primary transition-colors hover:bg-bg-hover motion-safe:active:scale-[0.97]"
               aria-label="Logout"
             >
               <LogOut size={16} />
@@ -185,6 +189,6 @@ export function Sidebar({
           Logout
         </TooltipContent>
       </Tooltip>
-    </div>
+    </nav>
   );
 }

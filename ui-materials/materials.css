@@ -1,0 +1,87 @@
+/* App themes supply colors, while material layers and accessibility behavior are shared. */
+.material-surface,
+.material-popover {
+	background-color: var(--material-surface);
+	color: var(--material-foreground);
+}
+
+.material-surface {
+	border: 1px solid var(--material-border);
+}
+
+.material-popover {
+	background-color: var(--material-raised, var(--material-surface));
+}
+
+.material-scrim,
+.material-dialog::backdrop {
+	background-color: var(--material-scrim, rgb(0 0 0 / 52%));
+}
+
+.material-frosted,
+.material-lens {
+	background-color: var(--material-raised, var(--material-surface));
+}
+
+@supports (backdrop-filter: blur(1px)) {
+	.material-frosted,
+	.material-lens[data-render-material="frosted"] {
+		background-color: var(--material-frost-tint);
+		backdrop-filter: blur(12px) saturate(1.12);
+	}
+}
+
+.material-lens {
+	color: var(--material-foreground);
+	box-shadow:
+		inset 0 1px 0 var(--material-rim),
+		inset 0 0 0 1px var(--material-border),
+		0 1px 2px rgb(0 0 0 / 12%),
+		0 10px 28px var(--material-shadow);
+}
+
+.material-lens[data-render-material="refractive"] {
+	background-color: var(--material-lens-tint);
+	backdrop-filter: var(--material-refraction);
+}
+
+.material-lens-definition {
+	position: absolute;
+	pointer-events: none;
+}
+
+.material-lens :where(a, button):focus-visible {
+	outline: 2px solid var(--material-focus);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+	(forced-colors: active) {
+	.material-frosted,
+	.material-lens[data-render-material] {
+		background-color: var(--material-raised, var(--material-surface));
+		backdrop-filter: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.material-surface,
+	.material-popover,
+	.material-frosted,
+	.material-lens {
+		border: 1px solid CanvasText;
+		background-color: Canvas;
+		color: CanvasText;
+		box-shadow: none;
+	}
+
+	.material-scrim,
+	.material-dialog::backdrop {
+		background: Canvas;
+		opacity: 0.8;
+	}
+
+	.material-lens :where(a, button):focus-visible {
+		outline-color: Highlight;
+	}
+}

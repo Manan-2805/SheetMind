@@ -3,6 +3,7 @@ import { createHashRouter, RouterProvider } from "react-router-dom";
 
 import App from "./App.tsx";
 import "./index.css";
+import "@materials/materials.css";
 
 if (window.location.protocol !== "file:" && window.location.pathname !== "/") {
   window.history.replaceState(null, "", `/${window.location.hash}`);

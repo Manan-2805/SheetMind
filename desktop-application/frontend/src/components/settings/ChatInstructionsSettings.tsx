@@ -39,7 +39,7 @@ export function ChatInstructionsSettings({ initial }: { initial: string }) {
   };
   return (
     <section
-      className="desktop-glass grid gap-3 rounded-2xl p-5"
+      className="material-surface grid gap-3 rounded-2xl p-5"
       aria-labelledby="chat-instructions-heading"
     >
       <h2 className="text-panel-heading" id="chat-instructions-heading">

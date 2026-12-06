@@ -9,8 +9,12 @@ export default defineConfig({
 
   resolve: {
     alias: {
+      "@materials": path.resolve(__dirname, "../../ui-materials"),
       "@": path.resolve(__dirname, "./src"),
     },
+  },
+  server: {
+    fs: { allow: [__dirname, path.resolve(__dirname, "../../ui-materials")] },
   },
   optimizeDeps: {
     include: ["@univerjs/presets", "@univerjs/preset-sheets-core"],

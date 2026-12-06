@@ -1,6 +1,8 @@
 import { RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+
 interface RegenerateModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -13,40 +15,37 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
   const [selectedReason, setSelectedReason] = useState(REASONS[0]);
   const [instruction, setInstruction] = useState("");
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div
-        className="w-full max-w-md rounded-xl border p-6 shadow-xl"
-        style={{
-          backgroundColor: "var(--color-bg-primary)",
-          borderColor: "var(--color-border-default)",
-        }}
-      >
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="w-full max-w-md gap-0 p-5" showCloseButton={false}>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold" style={{ color: "var(--color-text-primary)" }}>
-            Regenerate Response
-          </h2>
+          <DialogTitle className="text-xl font-semibold">Regenerate Response</DialogTitle>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 hover:bg-white/10"
+            aria-label="Close dialog"
+            className="rounded-full p-1 hover:bg-bg-hover"
             style={{ color: "var(--color-text-secondary)" }}
           >
             <X size={20} />
           </button>
         </div>
 
-        <p className="mb-4 text-body" style={{ color: "var(--color-text-secondary)" }}>
+        <DialogDescription className="mb-4 text-body text-text-secondary">
           Why do you want to regenerate this response?
-        </p>
+        </DialogDescription>
 
         <div className="mb-4 flex flex-wrap gap-2">
           {REASONS.map((r) => (
             <button
               type="button"
               key={r}
+              aria-pressed={selectedReason === r}
               onClick={() => setSelectedReason(r)}
               className={`rounded-full px-3 py-1 text-xs font-medium border ${selectedReason === r ? "border-transparent" : ""}`}
               style={{
@@ -67,9 +66,10 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
           Additional Instructions (Optional)
         </p>
         <textarea
+          aria-label="Additional instructions"
           className="mb-6 w-full rounded-lg border p-3 text-body focus:outline-none focus:ring-1"
           style={{
-            backgroundColor: "var(--color-bg-secondary)",
+            backgroundColor: "var(--color-bg-hover)",
             borderColor: "var(--color-border-default)",
             color: "var(--color-text-primary)",
             minHeight: "80px",
@@ -103,7 +103,7 @@ export function RegenerateModal({ isOpen, onClose, onSubmit }: RegenerateModalPr
             Regenerate
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

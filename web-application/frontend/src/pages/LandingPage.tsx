@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { mountRefraction } from '@materials/refraction';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   BarChart2,
   Bookmark,
@@ -23,11 +24,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-
 import { Link } from 'react-router-dom';
 import CircularGallery from '@/components/common/CircularGallery';
 import ClickSpark from '@/components/common/ClickSpark';
 import { LogoMark } from '@/components/common/LogoMark';
+import { ScenicBackdrop } from '@/components/common/ScenicBackdrop';
 import ScrollStack, { ScrollStackItem } from '@/components/common/ScrollStack';
 import BorderTrail from '@/components/ui/BorderTrail';
 
@@ -54,7 +55,7 @@ const DownloadLink = ({
 }: DownloadLinkProps) => (
   <Link
     to="/download"
-    className={`group inline-flex items-center justify-center gap-2 rounded-full bg-white text-black font-medium text-sm px-5 py-2.5 transition-all hover:bg-white/90 active:scale-[0.98] ${
+    className={`group inline-flex items-center justify-center gap-2 rounded-full bg-white text-black font-medium text-sm px-5 py-2.5 transition-colors hover:bg-white/90 motion-safe:active:scale-[0.98] ${
       full ? 'w-full' : ''
     } ${className}`}
   >
@@ -77,14 +78,12 @@ const SectionEyebrow = ({ label, tag }: { label: string; tag?: string }) => (
 );
 
 const gradientStyle = {
-  backgroundImage:
-    'linear-gradient(to right, #091020 0%, #0B2551 12.5%, #A4F4FD 32.5%, #00d2ff 50%, #0B2551 67.5%, #091020 87.5%, #091020 100%)',
+  backgroundImage: 'linear-gradient(to right, #c8b2ff, #a4f4fd, #78dbff, #c8b2ff)',
   backgroundSize: '200% auto',
   WebkitBackgroundClip: 'text',
   backgroundClip: 'text',
   color: 'transparent',
   WebkitTextFillColor: 'transparent',
-  filter: 'url(#c3-noise)',
 };
 
 // ─────────────────────────────────────────────
@@ -131,7 +130,7 @@ function NLQueryMockup() {
       },
     },
   ]);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const chatScroll = useRef<HTMLDivElement>(null);
 
   const handleSend = () => {
     const text = query.trim();
@@ -157,13 +156,13 @@ function NLQueryMockup() {
   };
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatScroll.current) chatScroll.current.scrollTop = chatScroll.current.scrollHeight;
   }, [messages]);
 
   return (
     <div className="flex flex-col h-full">
       {/* Chat history */}
-      <div className="flex-1 overflow-y-auto space-y-3 pr-1 custom-scroll">
+      <div ref={chatScroll} className="min-h-0 flex-1 overflow-y-auto space-y-3 pr-1 custom-scroll">
         {messages.map((msg, i) => (
           <div
             key={`msg-${i}`}
@@ -179,7 +178,7 @@ function NLQueryMockup() {
               {msg.role === 'assistant' && (
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <Sparkles className="w-3 h-3 text-brand" />
-                  <span className="text-brand text-[10px] font-semibold uppercase tracking-wider">
+                  <span className="text-primary-light text-[10px] font-semibold uppercase tracking-wider">
                     AI
                   </span>
                 </div>
@@ -217,7 +216,6 @@ function NLQueryMockup() {
             </div>
           </div>
         ))}
-        <div ref={bottomRef} />
       </div>
 
       {/* Input bar */}
@@ -227,13 +225,15 @@ function NLQueryMockup() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+          aria-label="Ask the sample spreadsheet"
           placeholder="Ask your spreadsheet..."
-          className="flex-1 bg-transparent text-xs text-white/80 placeholder-white/30 outline-none"
+          className="flex-1 bg-transparent text-xs text-white/80 placeholder-white/60 outline-none"
         />
         <button
           type="button"
           onClick={handleSend}
-          className="text-brand hover:text-white transition-colors"
+          aria-label="Send sample question"
+          className="grid min-h-8 min-w-8 place-items-center rounded-md text-brand hover:text-white transition-colors"
         >
           <Send className="w-3.5 h-3.5" />
         </button>
@@ -263,11 +263,13 @@ function SpreadsheetMockup() {
     <div className="flex flex-col h-full">
       {/* Formula bar */}
       <div className="flex items-center gap-2 mb-2 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-xs">
-        <span className="text-white/40 font-mono text-[10px] border border-white/10 rounded px-1.5 py-0.5 bg-white/5">
+        <span className="text-white/65 font-mono text-[10px] border border-white/10 rounded px-1.5 py-0.5 bg-white/5">
           {cols[selected[1]]}
           {selected[0] + 1}
         </span>
-        <span className="text-brand/70 font-mono text-[10px] flex-1 truncate">{activeFormula}</span>
+        <span className="text-[#bda4ff] font-mono text-[10px] flex-1 truncate">
+          {activeFormula}
+        </span>
       </div>
 
       {/* Grid */}
@@ -279,7 +281,7 @@ function SpreadsheetMockup() {
                 <th
                   key={`col-${ci}`}
                   className={`sticky top-0 text-center px-2 py-1 border-b border-r border-white/10 font-semibold ${
-                    ci === 0 ? 'w-6 bg-white/5 text-white/30' : 'bg-[#12151c] text-white/50'
+                    ci === 0 ? 'w-6 bg-white/5 text-white/60' : 'bg-[#12151c] text-white/50'
                   }`}
                 >
                   {c}
@@ -306,7 +308,7 @@ function SpreadsheetMockup() {
                       }}
                       className={`px-2 py-1 border-b border-r border-white/[0.06] cursor-pointer text-left truncate max-w-[80px] transition-colors ${
                         isSelected ? 'bg-brand/20 border-brand/40 text-white' : ''
-                      } ${isHeader && ci === 0 ? 'text-white/30 text-center font-mono' : ''} ${
+                      } ${isHeader && ci === 0 ? 'text-white/60 text-center font-mono' : ''} ${
                         isHeader && ri === 0 ? 'text-white font-semibold bg-white/5' : ''
                       } ${isFormula && !isSelected ? 'text-emerald-400/70' : 'text-white/80'} ${
                         ri === rows.length - 1 && ci > 0 ? 'font-bold text-white' : ''
@@ -369,8 +371,8 @@ function ChartMockup() {
             onClick={() => setChartType(type)}
             className={`text-[10px] px-3 py-1 rounded-full border transition-all font-medium capitalize ${
               chartType === type
-                ? 'bg-brand border-brand/50 text-white'
-                : 'border-white/10 text-white/40 hover:text-white/70'
+                ? 'bg-[#7241d7] border-brand/50 text-white'
+                : 'border-white/10 text-white/65 hover:text-white/70'
             }`}
           >
             {type === 'bar' ? (
@@ -381,7 +383,7 @@ function ChartMockup() {
             {type}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-1.5 text-[10px] text-white/40">
+        <div className="ml-auto flex items-center gap-1.5 text-[10px] text-white/65">
           <div className="w-2 h-2 rounded-full bg-brand" />
           <span>Revenue</span>
         </div>
@@ -578,7 +580,7 @@ function DashboardMockup() {
             key={k.label}
             className="bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 hover:bg-white/[0.08] transition-colors"
           >
-            <p className="text-white/40 text-[10px] mb-1">{k.label}</p>
+            <p className="text-white/65 text-[10px] mb-1">{k.label}</p>
             <p className="text-white font-bold text-base leading-none">{k.value}</p>
             <div className="flex items-center justify-between mt-1.5">
               <span
@@ -595,10 +597,10 @@ function DashboardMockup() {
       {/* Saved queries list */}
       <div className="flex-1 bg-white/5 border border-white/10 rounded-xl p-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[10px] text-white/40 uppercase tracking-widest font-semibold">
+          <span className="text-[10px] text-white/65 uppercase tracking-widest font-semibold">
             Saved Queries
           </span>
-          <Bookmark className="w-3 h-3 text-white/30" />
+          <Bookmark className="w-3 h-3 text-white/60" />
         </div>
         <div className="space-y-1.5">
           {savedQueries.map((q, i) => (
@@ -613,7 +615,7 @@ function DashboardMockup() {
               }`}
             >
               <Zap
-                className={`w-3 h-3 flex-shrink-0 ${activeQ === i ? 'text-brand' : 'text-white/30'}`}
+                className={`w-3 h-3 flex-shrink-0 ${activeQ === i ? 'text-brand' : 'text-white/60'}`}
               />
               {q}
             </button>
@@ -674,15 +676,15 @@ function LLMMockup() {
         />
         <div>
           <p className="text-white font-medium text-[11px]">{active?.label} Active</p>
-          <p className="text-white/40 text-[10px]">
+          <p className="text-white/65 text-[10px]">
             {active?.local ? 'Running locally via Ollama' : 'Connected via API key'}
           </p>
         </div>
         <div className="ml-auto">
           {active?.local ? (
-            <Lock className="w-3.5 h-3.5 text-white/30" />
+            <Lock className="w-3.5 h-3.5 text-white/60" />
           ) : (
-            <Cpu className="w-3.5 h-3.5 text-white/30" />
+            <Cpu className="w-3.5 h-3.5 text-white/60" />
           )}
         </div>
       </div>
@@ -714,7 +716,7 @@ function LLMMockup() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-white text-[11px] font-semibold">{m.label}</p>
-                <p className="text-white/40 text-[10px] truncate">{m.provider}</p>
+                <p className="text-white/65 text-[10px] truncate">{m.provider}</p>
               </div>
               {isActive && (
                 <div
@@ -730,7 +732,7 @@ function LLMMockup() {
       {/* API key field (for cloud models) */}
       {!active?.local && (
         <div className="bg-white/5 border border-white/10 rounded-xl px-3 py-2">
-          <p className="text-[10px] text-white/40 mb-1.5 uppercase tracking-wider">API Key</p>
+          <p className="text-[10px] text-white/65 mb-1.5 uppercase tracking-wider">API Key</p>
           <input
             type="text"
             value={apiKey}
@@ -810,7 +812,7 @@ function FeatureCard({ card, index }: { card: (typeof featureCards)[number]; ind
         gradientId={`trail-feat-${index}`}
         className="w-full"
       >
-        <div className="liquid-glass rounded-3xl bg-[#0a0b0d]/95 backdrop-blur-3xl border border-white/10 shadow-2xl overflow-hidden w-full">
+        <div className="material-surface feature-preview rounded-3xl shadow-2xl overflow-hidden w-full">
           <div className="flex flex-col lg:flex-row gap-0 min-h-[380px] lg:min-h-[340px]">
             {/* Left: Info panel */}
             <div className="lg:w-[38%] flex flex-col justify-between p-8 border-b lg:border-b-0 lg:border-r border-white/[0.07]">
@@ -819,14 +821,14 @@ function FeatureCard({ card, index }: { card: (typeof featureCards)[number]; ind
                   <div className="w-10 h-10 rounded-xl bg-brand/15 border border-brand/20 flex items-center justify-center">
                     <Icon className="w-5 h-5 text-brand" />
                   </div>
-                  <span className="text-[10px] uppercase tracking-widest text-brand/70 font-semibold border border-brand/20 bg-brand/10 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] uppercase tracking-widest text-[#bda4ff] font-semibold border border-brand/20 bg-brand/10 px-2 py-0.5 rounded-full">
                     {card.badge}
                   </span>
                 </div>
                 <h3 className="text-xl font-bold text-white mb-3 leading-tight">{card.name}</h3>
                 <p className="text-sm text-white/55 leading-relaxed">{card.description}</p>
               </div>
-              <div className="mt-6 flex items-center gap-1.5 text-xs text-brand/60 font-medium">
+              <div className="mt-6 flex items-center gap-1.5 text-xs text-[#bda4ff] font-medium">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Interactive preview</span>
               </div>
@@ -902,9 +904,32 @@ const extraFeatures = [
 // Main page
 // ─────────────────────────────────────────────
 
+function initialMotion(reduceMotion: boolean | null, distance = 0) {
+  return reduceMotion ? false : { opacity: 0, y: distance };
+}
+
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
+  const navigation = useRef<HTMLElement>(null);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (navigation.current) return mountRefraction(navigation.current);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        menuToggle.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -934,46 +959,21 @@ export default function LandingPage() {
   return (
     <ClickSpark sparkColor="#8B5CF6" sparkSize={20} sparkRadius={30} sparkCount={9} duration={500}>
       <div className="relative min-h-screen overflow-x-hidden bg-[#0c0c0c] text-white pt-24">
-        {/* Global background video */}
-        <div className="fixed inset-0 z-0 pointer-events-none">
-          <video
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="w-full h-full object-cover pointer-events-none opacity-60"
-            src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260508_064122_c4750c0e-7476-4b44-94a2-a85a65c63bf2.mp4"
-          />
-          <div className="absolute inset-0 bg-[#0c0c0c]/40" />
-        </div>
-
-        {/* Root SVG Noise Filter */}
-        <svg className="absolute w-0 h-0 pointer-events-none">
-          <defs>
-            <filter id="c3-noise">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.9"
-                numOctaves="2"
-                stitchTiles="stitch"
-              />
-              <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.35 0" />
-              <feComposite in2="SourceGraphic" operator="in" result="noise" />
-              <feBlend in="SourceGraphic" in2="noise" mode="multiply" />
-            </filter>
-          </defs>
-        </svg>
+        <ScenicBackdrop dimmed />
 
         {/* SECTION 1 - FLOATING PILL NAVBAR */}
         <div className="fixed top-0 left-0 right-0 z-50 px-4 pt-3 flex justify-center pointer-events-none">
-          <motion.nav
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: 'easeOut' }}
-            className="w-[calc(100%-2rem)] sm:w-full max-w-4xl rounded-full border border-white/10 bg-black/40 backdrop-blur-xl px-6 h-12 flex items-center justify-between pointer-events-auto"
+          <nav
+            ref={navigation}
+            aria-label="Main navigation"
+            className="material-lens flex h-14 w-full max-w-4xl items-center justify-between rounded-full px-3 pointer-events-auto sm:px-5"
           >
             <div className="flex items-center">
-              <Link to="/" aria-label="SheetMind home">
+              <Link
+                to="/"
+                aria-label="SheetMind home"
+                className="grid h-10 w-10 place-items-center rounded-full"
+              >
                 <LogoMark className="w-6 h-6" />
               </Link>
             </div>
@@ -1022,23 +1022,29 @@ export default function LandingPage() {
             <div className="md:hidden">
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="w-8 h-8 flex items-center justify-center rounded-full border border-white/10 bg-white/5 text-white"
+                ref={menuToggle}
+                onClick={() => setMobileMenuOpen((open) => !open)}
+                aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={mobileMenuOpen}
+                aria-controls={mobileMenuOpen ? 'marketing-menu' : undefined}
+                className="h-10 w-10 flex items-center justify-center rounded-full border border-white/20 bg-white/5 text-white hover:bg-white/15"
               >
                 {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
               </button>
             </div>
-          </motion.nav>
+          </nav>
         </div>
 
         {/* Mobile Navigation Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -20 }}
+            <motion.nav
+              id="marketing-menu"
+              aria-label="Mobile navigation"
+              initial={initialMotion(reduceMotion, -8)}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="fixed top-16 left-4 right-4 z-40 bg-[#0c0c0c]/95 border border-white/10 rounded-2xl backdrop-blur-xl px-6 py-8 flex flex-col gap-6 md:hidden"
+              exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
+              className="marketing-menu material-popover fixed top-20 left-4 right-4 z-40 rounded-2xl border border-white/15 px-6 py-6 flex flex-col gap-5 shadow-2xl md:hidden"
             >
               <a
                 href="#features"
@@ -1080,7 +1086,7 @@ export default function LandingPage() {
               <div className="pt-4 border-t border-white/10">
                 <DownloadLink full />
               </div>
-            </motion.div>
+            </motion.nav>
           )}
         </AnimatePresence>
 
@@ -1091,11 +1097,11 @@ export default function LandingPage() {
               size={120}
               transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
               gradientId="hero-trail"
-              className="p-1 border border-white/5 shadow-2xl bg-black/40 backdrop-blur-md"
+              className="material-frosted rounded-2xl border border-white/15 p-1 shadow-2xl"
             >
               <div className="px-6 py-12 md:py-20 rounded-2xl flex flex-col items-center text-center">
                 <motion.div
-                  initial={{ opacity: 0, y: 15 }}
+                  initial={initialMotion(reduceMotion, 15)}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.6, delay: 0.15 }}
                   className="mb-6 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/10 bg-white/5 text-xs text-white/60"
@@ -1105,7 +1111,7 @@ export default function LandingPage() {
                 </motion.div>
 
                 <motion.h1
-                  initial={{ opacity: 0, y: 25 }}
+                  initial={initialMotion(reduceMotion, 25)}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.8, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
                   className="text-4xl md:text-6xl lg:text-7xl font-semibold tracking-tight leading-[1.05]"
@@ -1118,7 +1124,7 @@ export default function LandingPage() {
                 </motion.h1>
 
                 <motion.p
-                  initial={{ opacity: 0, y: 15 }}
+                  initial={initialMotion(reduceMotion, 15)}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.8, delay: 0.5, ease: 'easeOut' }}
                   className="mt-8 text-white/60 max-w-md text-base leading-[1.5]"
@@ -1128,13 +1134,13 @@ export default function LandingPage() {
                 </motion.p>
 
                 <motion.div
-                  initial={{ opacity: 0, y: 15 }}
+                  initial={initialMotion(reduceMotion, 15)}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.8, delay: 0.7, ease: 'easeOut' }}
                   className="mt-8 flex flex-col items-center gap-3"
                 >
                   <DownloadLink />
-                  <span className="text-xs text-white/40 tracking-wider">
+                  <span className="text-xs text-white/65 tracking-wider">
                     Download for Windows or Linux
                   </span>
                 </motion.div>
@@ -1145,18 +1151,19 @@ export default function LandingPage() {
 
         {/* SECTION 3 - macOS MENU BAR STRIP */}
         <motion.section
-          initial={{ opacity: 0 }}
+          initial={initialMotion(reduceMotion)}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.8, delay: 0.9 }}
-          className="relative z-10 w-full mx-auto mt-4 max-w-6xl h-10 bg-black/40 backdrop-blur-md border-t border-b border-white/10"
+          className="relative z-10 mx-auto mt-4 w-full max-w-6xl material-popover border-y border-white/10"
+          aria-hidden="true"
         >
-          <div className="max-w-6xl mx-auto px-6 h-full flex items-center justify-between text-xs text-white/70">
+          <div className="mx-auto flex min-h-10 max-w-6xl items-center justify-between gap-3 px-3 text-xs text-white/70 sm:px-6">
             <div className="flex items-center gap-4">
               <span className="font-bold text-white">SheetMind</span>
               {['File', 'Edit', 'View', 'Go', 'Window', 'Help'].map((menu, i) => (
                 <span
                   key={menu}
-                  className={`hover:text-white cursor-pointer ${
+                  className={`${
                     i > 2 ? (i > 3 ? 'hidden md:inline' : 'hidden sm:inline') : 'inline'
                   }`}
                 >
@@ -1176,10 +1183,10 @@ export default function LandingPage() {
         <section className="relative z-10 w-full px-6 md:px-16 lg:px-24 py-6 md:py-6 lg:py-8">
           <div className="mx-auto max-w-7xl">
             <motion.div
-              initial={{ opacity: 0, y: 40 }}
+              initial={initialMotion(reduceMotion, 40)}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 1.0, delay: 1.1, ease: [0.22, 1, 0.36, 1] }}
-              className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#0e1014]/90 backdrop-blur-2xl shadow-2xl p-2 liquid-glass"
+              className="material-surface relative rounded-2xl overflow-hidden shadow-2xl p-2"
             >
               <div className="w-full h-[520px] rounded-xl bg-gradient-to-br from-[#0e1014] via-[#161a22] to-[#0c0c0c] flex items-center justify-center border border-white/5 relative overflow-hidden">
                 <div
@@ -1211,7 +1218,7 @@ export default function LandingPage() {
         >
           <div className="mx-auto max-w-7xl">
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={initialMotion(reduceMotion, 30)}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
@@ -1250,7 +1257,7 @@ export default function LandingPage() {
 
             {/* Extra features grid */}
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={initialMotion(reduceMotion, 30)}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
@@ -1259,10 +1266,7 @@ export default function LandingPage() {
               {extraFeatures.map((f) => {
                 const Icon = f.icon;
                 return (
-                  <div
-                    key={f.name}
-                    className="group liquid-glass rounded-2xl p-5 bg-[#0e1014]/50 border border-white/[0.07] hover:border-white/15 hover:bg-white/[0.03] transition-all"
-                  >
+                  <div key={f.name} className="material-surface rounded-2xl p-4 md:p-5">
                     <div className="w-9 h-9 rounded-lg bg-brand/10 border border-brand/15 flex items-center justify-center mb-3">
                       <Icon className="w-4 h-4 text-brand" />
                     </div>
@@ -1282,7 +1286,7 @@ export default function LandingPage() {
         >
           <div className="mx-auto max-w-7xl">
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={initialMotion(reduceMotion, 30)}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
@@ -1299,11 +1303,11 @@ export default function LandingPage() {
             </motion.div>
 
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={initialMotion(reduceMotion, 30)}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
-              className="w-full h-[350px] md:h-[550px]"
+              className="w-full"
             >
               <CircularGallery items={galleryItems} bend={3} />
             </motion.div>
@@ -1314,7 +1318,7 @@ export default function LandingPage() {
         <section className="relative z-10 w-full px-6 md:px-16 lg:px-24 py-16 md:py-24 lg:py-32 border-t border-white/10">
           <div className="mx-auto max-w-4xl">
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={initialMotion(reduceMotion, 30)}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
@@ -1325,7 +1329,7 @@ export default function LandingPage() {
                 transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
                 gradientId="cta-trail"
               >
-                <div className="liquid-glass relative overflow-hidden rounded-3xl px-8 py-16 md:py-24 text-center shadow-2xl bg-[#0e1014]/65 backdrop-blur-2xl">
+                <div className="material-surface relative overflow-hidden rounded-3xl px-6 py-14 md:px-8 md:py-20 text-center shadow-2xl">
                   <div
                     className="absolute inset-0 pointer-events-none opacity-30"
                     style={{

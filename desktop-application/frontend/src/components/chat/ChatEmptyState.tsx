@@ -110,7 +110,7 @@ export function ChatEmptyState({
               interacting.current = false;
             }}
             onClick={() => onSuggestion(text)}
-            className="desktop-glass flex items-center gap-3 rounded-xl px-4 py-3 text-left text-body text-text-secondary hover:text-primary"
+            className="material-surface flex items-center gap-3 rounded-xl px-4 py-3 text-left text-body text-text-secondary hover:text-primary"
           >
             <Sparkles className="size-4 shrink-0 text-accent" aria-hidden="true" />
             {text}

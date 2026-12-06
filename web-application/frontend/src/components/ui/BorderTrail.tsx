@@ -1,6 +1,6 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import type React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 interface BorderTrailProps {
   children: React.ReactNode;
@@ -19,11 +19,13 @@ export default function BorderTrail({
   className = '',
   gradientId = 'trail-gradient',
 }: BorderTrailProps) {
+  const uniqueGradientId = `${gradientId}-${useId()}`;
+  const reduceMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || reduceMotion) return;
 
     const updateSize = () => {
       if (containerRef.current) {
@@ -39,7 +41,7 @@ export default function BorderTrail({
     observer.observe(containerRef.current);
 
     return () => observer.disconnect();
-  }, []);
+  }, [reduceMotion]);
 
   const { width, height } = dimensions;
   const rx = 16;
@@ -58,10 +60,11 @@ export default function BorderTrail({
 
   return (
     <div ref={containerRef} className={`relative ${className}`} style={{ overflow: 'visible' }}>
-      {width > 0 && height > 0 && (
+      {!reduceMotion && width > 0 && height > 0 && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none"
           style={{ zIndex: 1, overflow: 'visible', ...style }}
+          aria-hidden="true"
           viewBox={`0 0 ${width} ${height}`}
           fill="none"
         >
@@ -73,7 +76,7 @@ export default function BorderTrail({
           />
           <motion.path
             d={path}
-            stroke={`url(#${gradientId})`}
+            stroke={`url(#${uniqueGradientId})`}
             strokeWidth="2"
             strokeLinecap="round"
             strokeDasharray={`${size} ${pathLength}`}
@@ -87,7 +90,7 @@ export default function BorderTrail({
             }}
           />
           <defs>
-            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={uniqueGradientId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#7c3aed" stopOpacity="0" />
               <stop offset="50%" stopColor="#7c3aed" stopOpacity="1" />
               <stop offset="70%" stopColor="#a78bfa" stopOpacity="1" />

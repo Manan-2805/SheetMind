@@ -92,20 +92,11 @@ export default function DocsSidebar({ onClose }: DocsSidebarProps) {
   const location = useLocation();
 
   return (
-    <nav className="h-full overflow-y-auto py-6 border-r border-white/10 bg-black/30 backdrop-blur-md">
-      <div className="px-4 mb-6">
-        <Link to="/" className="flex items-center gap-2" onClick={onClose}>
-          <div className="h-5 w-5 rounded" style={{ backgroundColor: 'var(--color-primary)' }} />
-          <span className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
-            SheetMind
-          </span>
-        </Link>
-      </div>
-
+    <nav aria-label="Documentation sections" className="min-h-full py-4 material-popover">
       {sections.map((section) => (
         <div key={section.title} className="mt-5">
           <div
-            className="px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em]"
+            className="px-4 py-2 text-xs font-semibold"
             style={{ color: 'var(--color-text-tertiary)' }}
           >
             {section.title}
@@ -117,10 +108,11 @@ export default function DocsSidebar({ onClose }: DocsSidebarProps) {
                 key={item.path}
                 to={item.path}
                 onClick={onClose}
-                className={`block py-[7px] pl-8 pr-4 text-[13px] font-medium transition-all duration-150 border-l-2 ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`block min-h-9 rounded-r-md py-2 pl-7 pr-4 text-[13px] font-medium transition-colors duration-150 border-l-2 ${
                   isActive
-                    ? 'text-brand bg-brand/10 border-brand'
-                    : 'text-white/60 hover:text-white hover:bg-white/5 border-transparent'
+                    ? 'text-text-primary bg-brand/20 border-brand'
+                    : 'text-text-secondary hover:text-white hover:bg-white/5 border-transparent'
                 }`}
               >
                 {item.label}

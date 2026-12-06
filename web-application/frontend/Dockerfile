@@ -19,6 +19,7 @@ COPY src/ ./src/
 COPY biome.json ./
 
 # Build the production bundle
+COPY --from=ui_materials / /ui-materials/
 RUN npm run build
 
 # ─────────────────────────────────────────────────────────────────

@@ -1,5 +1,12 @@
 # AI changes
 
+## Shared optical materials
+
+- Add a dependency-free geometry-aware backdrop renderer to the floating website navigation and desktop rail. Use shared frosted and opaque fallbacks for engine capability and accessibility preferences.
+- Replace stacked blur on documentation, data surfaces, overlays and dense controls with shared opaque materials. Keep intentional frost on the landing hero. Restore missing documentation tokens, named navigation and settings controls, and focus behavior in drawers and feedback dialogs.
+- Keep the marketing chat preview from moving the surrounding page, pause offscreen gallery rendering, render a static gallery for reduced motion, and tighten mobile overlay and settings layouts.
+- Supply the shared material sources through the existing frontend preview and production build contexts. Add the local optical regression fixture and material audit ledger.
+
 - Use the final Sheet Spark brand on the web and desktop, including the desktop installer icons. Keep the landing-page feature-card blur throughout the stack.
 - Keep the landing-page dashboard sparkline mounted when its mockup updates.
 - Share the SheetMind wordmark icon between the landing page and documentation. Bring the next feature card to the foreground when it starts overlapping the current card.

@@ -21,6 +21,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      additional_contexts:
+        ui_materials: ../ui-materials
       target: production
     volumes: !reset []
     command: !reset ""

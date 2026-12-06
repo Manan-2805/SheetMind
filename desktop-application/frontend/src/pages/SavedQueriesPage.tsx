@@ -195,7 +195,7 @@ export function SavedQueriesPage() {
         }}
       >
         <div className="p-6">
-          <div className="desktop-glass mb-4 rounded-2xl p-4">
+          <div className="material-surface mb-4 rounded-2xl p-4">
             <div className="flex flex-col gap-4">
               <div className="flex items-start justify-between">
                 <div>

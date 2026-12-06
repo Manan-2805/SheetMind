@@ -49,7 +49,7 @@ export default function DownloadPage() {
         <h1 className="text-4xl font-semibold tracking-tight">Download SheetMind</h1>
         <div className="mt-8 grid gap-4 sm:grid-cols-2" aria-live="polite">
           {installers.map(({ platform, format, file }) => (
-            <section key={file} className="rounded-2xl border border-white/15 bg-white/5 p-6">
+            <section key={file} className="rounded-2xl border border-white/15 material-surface p-6">
               <h2 className="text-lg font-semibold">{platform}</h2>
               <p className="mt-1 text-sm text-white/70">{format}</p>
               {availableFiles?.has(file) ? (
