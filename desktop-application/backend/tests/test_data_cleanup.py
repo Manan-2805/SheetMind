@@ -13,10 +13,10 @@ from models.chat_models import delete_session
 from models.settings_models import clear_chat_history_db, delete_all_files_db
 from services.duckdb_service import close_connection, get_connection
 from services.storage_service import (
-    get_backups_dir,
     get_charts_dir,
     get_debug_prompts_dir,
     get_uploads_dir,
+    get_versions_dir,
 )
 
 
@@ -56,7 +56,7 @@ class DesktopCleanupTests(IsolatedAsyncioTestCase):
     async def test_delete_all_files_clears_history_and_disk(self):
         """Remove imported tables, uploads, backups, and edit history together."""
         upload = get_uploads_dir() / "fixture.csv"
-        backup = get_backups_dir() / "fixture.xlsx"
+        backup = get_versions_dir() / "fixture.xlsx"
         upload.write_text("v\n1\n", encoding="utf-8")
         backup.touch()
         self.conn.execute(
@@ -65,15 +65,15 @@ class DesktopCleanupTests(IsolatedAsyncioTestCase):
             [str(upload)],
         )
         self.conn.execute(
-            "INSERT INTO edit_history VALUES ('edit', 'fixture', 'Sheet', 'test', 0, "
-            "current_timestamp, ?, true)",
+            "INSERT INTO source_versions VALUES ('edit', 'fixture', 1, 'import', "
+            "current_timestamp, ?, 'digest', NULL)",
             [str(backup)],
         )
         self.conn.execute("CREATE TABLE file_fixture AS SELECT 1 AS v")
         self.assertEqual(delete_all_files_db(), 1)
         self.assertFalse(upload.exists())
         self.assertFalse(backup.exists())
-        self.assertEqual(self.conn.execute("SELECT count(*) FROM edit_history").fetchone(), (0,))
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM source_versions").fetchone(), (0,))
         self.assertNotIn(("file_fixture",), self.conn.execute("SHOW TABLES").fetchall())
 
     def add_chat_chart(self, session_id: str) -> Path:

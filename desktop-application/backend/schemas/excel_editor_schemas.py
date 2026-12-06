@@ -27,7 +27,6 @@ class ExcelEditorFile(BaseModel):
     fileId: str
     filename: str
     sheetCount: int
-    editable: bool
     fileSizeBytes: int
     uploadedAt: datetime
 
@@ -63,9 +62,7 @@ class MutationRequest(BaseModel):
     fileId: str
     sheetName: str
     userInstruction: str
-    currentRows: list[list[CellValue]] = Field(default_factory=list)
-    columns: list[str] = Field(default_factory=list)
-    draftRevision: str | None = Field(default=None, max_length=100)
+    draftRevision: str = Field(max_length=100)
 
 
 class MutationResponse(BaseModel):
@@ -80,39 +77,15 @@ class MutationResponse(BaseModel):
     followupSuggestions: list[str]
 
 
-class ApplyRequest(BaseModel):
-    """Schema or class representation for ApplyRequest."""
-
-    fileId: str
-    sheetName: str
-    operations: Operations
-    currentRows: list[list[CellValue]]
-    columns: list[str]
-
-
-class SaveRequest(BaseModel):
-    """Schema or class representation for SaveRequest."""
-
-    fileId: str
-    sheets: list[SheetData]
-    formattingMap: dict[str, CellFormatting]
-
-
-class RestoreRequest(BaseModel):
-    """Restore a workbook revision selected from edit history."""
-
-    fileId: str
-    historyId: str
-
-
 class HistoryRecord(BaseModel):
-    """Schema or class representation for HistoryRecord."""
+    """A successfully published workbook or CSV snapshot."""
 
     id: str
-    sheetName: str
-    operationType: str
-    rowsAffected: int
-    appliedAt: datetime
+    version: int
+    operation: str
+    createdAt: datetime
+    restoredFrom: int | None
+    current: bool
 
 
 class HistoryResponse(BaseModel):

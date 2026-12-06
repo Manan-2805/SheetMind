@@ -47,12 +47,32 @@ def read_csv_frame(path: Path) -> pd.DataFrame:
         header = next((row for row in csv.reader(stream) if row), None)
     if header is None:
         raise ValueError("CSV file has no header")
-    return pd.read_csv(path, header=0, names=_column_names(header))
+    frame = pd.read_csv(
+        path, header=0, names=_column_names(header), dtype="string", keep_default_na=False
+    )
+    for name, column in frame.items():
+        values = column[column != ""]
+        relevant = column.mask(column == "")
+        if values.empty:
+            frame[name] = relevant
+        elif values.str.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}").all():
+            dates = pd.to_datetime(relevant, format="%Y-%m-%d", errors="coerce")
+            if dates.notna().sum() == len(values):
+                frame[name] = dates
+            else:
+                frame[name] = relevant
+        elif values.str.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?").all() and (
+            values.str.replace(r"[-.]", "", regex=True).str.len().max() <= 15
+        ):
+            frame[name] = pd.to_numeric(relevant)
+        else:
+            frame[name] = relevant
+    return frame
 
 
 def read_excel_frame(workbook: pd.ExcelFile, sheet_name: str) -> pd.DataFrame:
     """Read a named worksheet with the raw header and pandas-inferred data types."""
-    frame = workbook.parse(sheet_name)
+    frame = workbook.parse(sheet_name, dtype=object, keep_default_na=False, na_values=[""])
     header = next(workbook.book[sheet_name].values, ())
     frame.columns = _column_names(
         [header[index] if index < len(header) else None for index in range(len(frame.columns))]

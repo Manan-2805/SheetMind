@@ -14,7 +14,6 @@ const OverviewPage = lazy(() => import('@/pages/docs/getting-started/OverviewPag
 const FirstLaunchPage = lazy(() => import('@/pages/docs/getting-started/FirstLaunchPage'));
 const QuickStartPage = lazy(() => import('@/pages/docs/getting-started/QuickStartPage'));
 const ChatOverviewPage = lazy(() => import('@/pages/docs/chat/ChatOverviewPage'));
-const FileReferencesPage = lazy(() => import('@/pages/docs/chat/FileReferencesPage'));
 const ResultTablesPage = lazy(() => import('@/pages/docs/chat/ResultTablesPage'));
 const ExportingPage = lazy(() => import('@/pages/docs/chat/ExportingPage'));
 const SavingQueriesPage = lazy(() => import('@/pages/docs/chat/SavingQueriesPage'));
@@ -33,16 +32,11 @@ const AIMutationsPage = lazy(() => import('@/pages/docs/excel-editor/AIMutations
 const ChangeStackPage = lazy(() => import('@/pages/docs/excel-editor/ChangeStackPage'));
 const SavingChangesPage = lazy(() => import('@/pages/docs/excel-editor/SavingChangesPage'));
 const DashboardsOverviewPage = lazy(() => import('@/pages/docs/dashboards/DashboardsOverviewPage'));
-const CreatingDashboardPage = lazy(() => import('@/pages/docs/dashboards/CreatingDashboardPage'));
-const LayoutPickerPage = lazy(() => import('@/pages/docs/dashboards/LayoutPickerPage'));
-const BindingQueriesPage = lazy(() => import('@/pages/docs/dashboards/BindingQueriesPage'));
-const ExportingDashboardPage = lazy(() => import('@/pages/docs/dashboards/ExportingDashboardPage'));
 const SavedQueriesOverviewPage = lazy(
   () => import('@/pages/docs/saved-queries/SavedQueriesOverviewPage')
 );
 const FavoritesPage = lazy(() => import('@/pages/docs/saved-queries/FavoritesPage'));
-const ArtifactsOverviewPage = lazy(() => import('@/pages/docs/artifacts/ArtifactsOverviewPage'));
-const ChartsPage = lazy(() => import('@/pages/docs/artifacts/ChartsPage'));
+const ExportsOverviewPage = lazy(() => import('@/pages/docs/exports/ExportsOverviewPage'));
 const SettingsOverviewPage = lazy(() => import('@/pages/docs/settings/SettingsOverviewPage'));
 const OpenAISetupPage = lazy(() => import('@/pages/docs/settings/OpenAISetupPage'));
 const OllamaSetupPage = lazy(() => import('@/pages/docs/settings/OllamaSetupPage'));
@@ -139,14 +133,6 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<LoadingFallback />}>
             <ChatOverviewPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: 'chat/file-references',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <FileReferencesPage />
           </Suspense>
         ),
       },
@@ -262,38 +248,7 @@ const router = createBrowserRouter([
           </Suspense>
         ),
       },
-      {
-        path: 'dashboards/creating',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <CreatingDashboardPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: 'dashboards/layout-picker',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <LayoutPickerPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: 'dashboards/binding-queries',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <BindingQueriesPage />
-          </Suspense>
-        ),
-      },
-      {
-        path: 'dashboards/exporting',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <ExportingDashboardPage />
-          </Suspense>
-        ),
-      },
+
       {
         path: 'saved-queries',
         element: (
@@ -311,21 +266,14 @@ const router = createBrowserRouter([
         ),
       },
       {
-        path: 'artifacts',
+        path: 'exports',
         element: (
           <Suspense fallback={<LoadingFallback />}>
-            <ArtifactsOverviewPage />
+            <ExportsOverviewPage />
           </Suspense>
         ),
       },
-      {
-        path: 'artifacts/charts',
-        element: (
-          <Suspense fallback={<LoadingFallback />}>
-            <ChartsPage />
-          </Suspense>
-        ),
-      },
+
       {
         path: 'settings',
         element: (

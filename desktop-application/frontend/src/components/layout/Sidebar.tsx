@@ -21,7 +21,7 @@ type ActiveView =
   | "data-sources"
   | "settings"
   | "saved-queries"
-  | "artifacts"
+  | "exports"
   | "excel-editor"
   | "dashboards";
 type ActiveDrawer = "history" | null;
@@ -144,9 +144,9 @@ export function Sidebar({
       />
       <SidebarButton
         icon={Package}
-        label="Artifacts"
-        isActive={activeView === "artifacts"}
-        onClick={() => onViewChange("artifacts")}
+        label="Exports"
+        isActive={activeView === "exports"}
+        onClick={() => onViewChange("exports")}
       />
       <SidebarButton
         icon={Database}

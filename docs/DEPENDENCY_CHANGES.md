@@ -36,3 +36,9 @@ The lockfile also removed these now-unreachable dependencies.
 - Refreshed the approved shadcn transitive dependencies for remaining advisories. `@babel/core` 7.29.0 to 7.29.17, `cross-spawn` 7.0.6 to 7.1.2, and `zod` 4.4.3 to 4.6.7.
 - Enabled Nuitka's approved Dependency Walker 2.2 download on Windows Actions runners. The scanner discovers DLLs during packaging and stays on the build host.
 - Added GitHub Actions Runner 2.338.2 to the isolated Ubuntu 22.04 Linux runner image. The runner and its system build prerequisites stay outside the installer.
+
+## SheetMind workflow restructuring
+
+- Removed `textarea-caret@3.1.0` and `@types/textarea-caret@3.0.4` with the retired source mention autocomplete.
+- Removed `react-grid-layout@2.2.3` and `html2canvas@1.4.1` with the dashboard layout wizard and dashboard-wide screenshot export.
+- Removed their unreachable transitive dependencies. No dependency was added or upgraded.

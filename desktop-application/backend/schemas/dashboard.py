@@ -1,95 +1,64 @@
-"""Module containing dashboard functionality."""
+"""Requests and results for saved analyses."""
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
+
+from schemas.chat_schemas import ResultTable
 
 
-class DashboardWidgetBase(BaseModel):
-    """Schema or class representation for DashboardWidgetBase."""
+class DashboardTitle(BaseModel):
+    """Name a dashboard or widget."""
 
-    widget_type: str
-    label: str
+    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
+
+
+class PinRequest(DashboardTitle):
+    """Pin a validated analysis with its visualization configuration."""
+
+    message_id: str | None = None
     saved_query_id: str | None = None
-    column_config_json: str
-    position_json: str
-    size: str
+    new_dashboard_title: str | None = Field(
+        default=None, min_length=1, max_length=100, pattern=r"\S"
+    )
+    kind: Literal["table", "kpi", "chart"] = "table"
+    x: str | None = None
+    y: str | None = None
+    chart_type: Literal["bar", "line"] = "bar"
+
+    @model_validator(mode="after")
+    def validate_pin(self):
+        """Require one query origin and meaningful chart axes."""
+        if bool(self.message_id) == bool(self.saved_query_id):
+            raise ValueError("Select one analysis to pin.")
+        if self.kind == "chart" and (not self.x or not self.y or self.x == self.y):
+            raise ValueError("Select distinct chart axes.")
+        return self
 
 
-class DashboardWidgetCreate(DashboardWidgetBase):
-    """Schema or class representation for DashboardWidgetCreate."""
+class WidgetOrder(BaseModel):
+    """Supply the complete list of widgets in display order."""
 
-    pass
-
-
-class DashboardWidgetRead(DashboardWidgetBase):
-    """Schema or class representation for DashboardWidgetRead."""
-
-    id: str
-    dashboard_id: str
+    ids: list[str] = Field(max_length=100)
 
 
-class DashboardBase(BaseModel):
-    """Schema or class representation for DashboardBase."""
-
-    title: str
-    layout_json: str
-    is_favorite: bool = False
-    thumbnail_path: str | None = None
-
-
-class DashboardCreate(DashboardBase):
-    """Schema or class representation for DashboardCreate."""
-
-    widgets: list[DashboardWidgetCreate] = []
-
-
-class DashboardUpdate(BaseModel):
-    """Schema or class representation for DashboardUpdate."""
-
-    title: str | None = None
-    layout_json: str | None = None
-    is_favorite: bool | None = None
-    thumbnail_path: str | None = None
-    widgets: list[DashboardWidgetCreate] | None = None
-
-
-class DashboardRead(DashboardBase):
-    """Schema or class representation for DashboardRead."""
+class DashboardWidget(BaseModel):
+    """Render a widget with its last successful data and status."""
 
     id: str
-    created_at: datetime
-    updated_at: datetime
-    widgets: list[DashboardWidgetRead] = []
-
-
-class AIWidgetGen(BaseModel):
-    """Schema or class representation for AIWidgetGen."""
-
-    label: str
-    widget_type: str
-
-
-class AIDashboardGenRequest(BaseModel):
-    """Schema or class representation for AIDashboardGenRequest."""
-
-    description: str
-
-
-class AIDashboardGenResponse(BaseModel):
-    """Schema or class representation for AIDashboardGenResponse."""
-
     title: str
-    widgets: list[AIWidgetGen]
+    kind: Literal["table", "kpi", "chart"]
+    x: str | None
+    y: str | None
+    chart_type: Literal["bar", "line"] = "bar"
+    refreshed_at: datetime | None
+    error: str | None
+    result: ResultTable | None
 
 
-class AINameGenRequest(BaseModel):
-    """Schema or class representation for AINameGenRequest."""
+class DashboardRead(DashboardTitle):
+    """List a dashboard and optionally include its saved widgets."""
 
-    widgets: list[AIWidgetGen]
-
-
-class AINameGenResponse(BaseModel):
-    """Schema or class representation for AINameGenResponse."""
-
-    title: str
+    id: str
+    widgets: list[DashboardWidget] = Field(default_factory=list)

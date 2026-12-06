@@ -3,11 +3,9 @@
 import json
 import os
 import shutil
-import uuid
 from collections.abc import Callable
 from contextlib import closing, contextmanager, suppress
 from copy import copy
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -26,10 +24,9 @@ from schemas.excel_editor_schemas import (
     HistoryRecord,
     SheetData,
 )
-from schemas.excel_operations import MutationOperation
 from services.duckdb_service import get_connection
 from services.excel_import_service import import_df_to_duckdb, now_utc, read_excel_frame
-from services.excel_mutation_service import Formula, dry_run_mutation
+from services.excel_mutation_service import Formula
 from services.excel_workbook_service import (
     AxisEdit,
     comparable,
@@ -38,8 +35,9 @@ from services.excel_workbook_service import (
     reshape,
     update_cell,
 )
+from services.file_versions import copy_snapshot, fingerprint, next_snapshot, version_path
 from services.logging_service import get_logger
-from services.storage_service import get_app_root, get_backups_dir, get_user_dir, is_valid_username
+from services.storage_service import get_app_root, get_user_dir, is_valid_username
 
 
 def get_available_files() -> list[ExcelEditorFile]:
@@ -49,7 +47,7 @@ def get_available_files() -> list[ExcelEditorFile]:
         """
         SELECT id, original_filename, num_sheets, file_size_bytes, uploaded_at, stored_path
         FROM excel_files
-        WHERE status = 'completed'
+        WHERE status = 'completed' AND ends_with(lower(original_filename), '.xlsx')
         ORDER BY uploaded_at DESC
         """
     ).fetchall()
@@ -59,7 +57,6 @@ def get_available_files() -> list[ExcelEditorFile]:
             fileId=row[0],
             filename=row[1],
             sheetCount=row[2] or 0,
-            editable=_is_editable(row[1], row[5]),
             fileSizeBytes=row[3] or 0,
             uploadedAt=row[4],
         )
@@ -225,7 +222,8 @@ def open_excel_file(file_id: str) -> dict:
             "SELECT sheet_name, row_count, col_count FROM excel_sheets WHERE excel_file_id = ?",
             [file_id],
         ).fetchall()
-    return read_editor_workbook(file_id, filename, path, metadata)
+    with workbook_lock(path):
+        return read_editor_workbook(file_id, filename, path, metadata)
 
 
 def read_editor_workbook(file_id: str, filename: str, path: Path, metadata: list[tuple]) -> dict:
@@ -251,75 +249,34 @@ def open_excel_sheet(file_id: str, sheet_name: str) -> SheetData:
     """Read a workbook sheet with its stored values and formula locations."""
     with get_connection() as conn:
         _, path = _editable_file(conn, file_id)
-    with closing(load_workbook(path)) as workbook:
+    with workbook_lock(path), closing(load_workbook(path)) as workbook:
         return read_sheet(_workbook_sheet(workbook, sheet_name))
 
 
 def get_workbook_download(file_id: str) -> tuple[str, Path]:
     """Find the saved workbook in the requesting profile."""
     with get_connection() as conn:
-        return _editable_file(conn, file_id)
+        _editable_file(conn, file_id)
+        row = conn.execute(
+            "SELECT id FROM source_versions WHERE excel_file_id = ? ORDER BY version DESC LIMIT 1",
+            [file_id],
+        ).fetchone()
+        if not row:
+            raise EditorError(404, "No published workbook version is available.")
+        return get_file_version(conn, file_id, row[0])
 
 
-def _sheet_values(data: SheetData, *, legacy_formulas: bool = False) -> list[list]:
+def _sheet_values(data: SheetData) -> list[list]:
     positions = set(data.formulaCells or [])
     return [
         [
             Formula(value)
-            if isinstance(value, str)
-            and value.startswith("=")
-            and (f"{row}:{col}" in positions or (legacy_formulas and data.formulaCells is None))
+            if isinstance(value, str) and value.startswith("=") and f"{row}:{col}" in positions
             else value
             for col, value in enumerate(values)
         ]
         for row, values in enumerate(data.rows or [])
     ]
-
-
-def _verified_frame(data: SheetData, row_count: int, columns: list[str]) -> pd.DataFrame:
-    if data.rowCount != row_count or data.columns != columns:
-        raise EditorError(409, "Save your manual edits first")
-    return pd.DataFrame(_sheet_values(data), columns=columns, dtype=object)
-
-
-def load_mutation_frame(
-    file_id: str, sheet_name: str, row_count: int, columns: list[str]
-) -> pd.DataFrame:
-    """Load AI preview data from the saved workbook after checking its shape."""
-    return _verified_frame(open_excel_sheet(file_id, sheet_name), row_count, columns)
-
-
-def _backup_dir_path(stored_backup: str) -> Path:
-    root = get_backups_dir().resolve()
-    path = Path(stored_backup).resolve()
-    if not path.is_relative_to(root):
-        raise EditorError(400, "Backup path is outside the backups directory")
-    return path
-
-
-def _create_backup(file_id: str, path: Path) -> Path:
-    filename = f"{file_id}_{datetime.now(UTC):%Y%m%d_%H%M%S_%f}_{uuid.uuid4().hex[:6]}{path.suffix}"
-    backup = get_backups_dir() / filename
-    shutil.copy2(path, backup)
-    return backup
-
-
-def _prune_backups(conn: duckdb.DuckDBPyConnection, file_id: str) -> None:
-    rows = conn.execute(
-        "SELECT backup_path FROM edit_history WHERE excel_file_id = ? ORDER BY applied_at DESC, id DESC",
-        [file_id],
-    ).fetchall()
-    backups = set()
-    for (path,) in rows:
-        try:
-            backup = _backup_dir_path(path)
-            if backup in backups or not backup.is_file():
-                continue
-            backups.add(backup)
-            if len(backups) > 20:
-                backup.unlink(missing_ok=True)
-        except (EditorError, OSError) as exc:
-            get_logger().warning("Could not prune an editor backup: %s", type(exc).__name__)
 
 
 @contextmanager
@@ -348,15 +305,16 @@ def recover_pending_workbook_saves() -> None:
         try:
             saved_state = json.loads(marker.read_text(encoding="utf-8"))
             file_id = saved_state["file_id"]
-            backup = _backup_dir_path(str(get_backups_dir() / saved_state["backup"]))
+            previous = version_path(saved_state["previous"])
+            snapshot = version_path(saved_state["snapshot"])
             with get_connection() as conn:
                 _, saved = _editable_file(conn, file_id)
                 if not conn.execute(
-                    "SELECT 1 FROM edit_history WHERE id = ? AND excel_file_id = ?",
-                    [saved_state["history_id"], file_id],
+                    "SELECT 1 FROM source_versions WHERE id = ? AND excel_file_id = ?",
+                    [saved_state["version_id"], file_id],
                 ).fetchone():
-                    _restore_saved_copy(backup, saved)
-                    backup.unlink(missing_ok=True)
+                    _restore_saved_copy(previous, saved)
+                    snapshot.unlink(missing_ok=True)
             marker.unlink(missing_ok=True)
         except (EditorError, OSError, ValueError, KeyError, duckdb.Error) as exc:
             get_logger().warning("Could not recover a workbook publish: %s", type(exc).__name__)
@@ -371,13 +329,25 @@ def _publish(
     write: Callable[[Path], None],
     *,
     sheets: list[str],
-    operation_type: str,
-    rows_affected: int,
+    restored_from: int | None,
 ) -> None:
+    previous = conn.execute(
+        "SELECT version, path, digest FROM source_versions WHERE excel_file_id = ? "
+        "ORDER BY version DESC LIMIT 1",
+        [file_id],
+    ).fetchone()
+    if previous is None:
+        raise EditorError(409, "The original file version is unavailable.")
+    previous_number, previous_path, previous_digest = previous
+    previous_path = version_path(previous_path)
+    if not previous_path.is_file():
+        raise EditorError(409, "The current archived file version is unavailable.")
     with _temporary_workbook(path) as staged:
         write(staged)
-        backup = _create_backup(file_id, path)
-        history_id = f"hist-{uuid.uuid4().hex[:8]}"
+        digest = fingerprint(staged)
+        if digest == previous_digest:
+            return
+        version_id, snapshot = next_snapshot(path)
         folder = get_user_dir() / "workbook-publishes"
         folder.mkdir(parents=True, exist_ok=True)
         marker = folder / f"{sha256(file_id.encode()).hexdigest()}.json"
@@ -386,28 +356,42 @@ def _publish(
             with _temporary_workbook(marker) as marker_stage:
                 marker_stage.write_text(
                     json.dumps(
-                        {"file_id": file_id, "backup": backup.name, "history_id": history_id}
+                        {
+                            "file_id": file_id,
+                            "previous": str(previous_path),
+                            "snapshot": str(snapshot),
+                            "version_id": version_id,
+                        }
                     ),
                     encoding="utf-8",
                 )
                 with marker_stage.open("r+b") as marker_file:
                     os.fsync(marker_file.fileno())
                 os.replace(marker_stage, marker)
-            conn.execute("BEGIN TRANSACTION")
+            copy_snapshot(staged, snapshot)
+            conn.begin()
             for name in sheets:
                 refresh_duckdb_sheet(conn, file_id, name, staged)
+            updated = now_utc()
             conn.execute(
-                "INSERT INTO edit_history (id, excel_file_id, sheet_name, operation_type, "
-                "rows_affected, applied_at, backup_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO source_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
-                    history_id,
+                    version_id,
                     file_id,
-                    ", ".join(sheets),
-                    operation_type,
-                    rows_affected,
-                    now_utc(),
-                    str(backup),
+                    previous_number + 1,
+                    "restore" if restored_from else "save",
+                    updated,
+                    str(snapshot),
+                    digest,
+                    restored_from,
                 ],
+            )
+            conn.execute(
+                """UPDATE excel_files SET file_size_bytes = ?, updated_at = ?,
+                    row_count = (SELECT sum(row_count) FROM excel_sheets WHERE excel_file_id = ?),
+                    column_count = (SELECT max(col_count) FROM excel_sheets WHERE excel_file_id = ?)
+                    WHERE id = ?""",
+                [staged.stat().st_size, updated, file_id, file_id, file_id],
             )
             os.replace(staged, path)
             replaced = True
@@ -416,38 +400,15 @@ def _publish(
             with suppress(duckdb.TransactionException):
                 conn.rollback()
             if replaced:
-                _restore_saved_copy(backup, path)
+                _restore_saved_copy(previous_path, path)
+            snapshot.unlink(missing_ok=True)
             marker.unlink(missing_ok=True)
-            backup.unlink(missing_ok=True)
             raise
-        marker.unlink(missing_ok=True)
-    _prune_backups(conn, file_id)
-
-
-def apply_mutation_to_disk(
-    file_id: str,
-    sheet_name: str,
-    operations: list[MutationOperation],
-    current_rows: list[list],
-    columns: list[str],
-):
-    """Apply validated operations to the saved workbook and preserve cell styles."""
-    with get_connection() as conn:
-        _, path = _editable_file(conn, file_id)
-        lock = workbook_lock(path)
-        with lock, closing(load_workbook(path)) as workbook:
-            sheet = _workbook_sheet(workbook, sheet_name)
-            original = _verified_frame(read_sheet(sheet), len(current_rows), columns)
-            diffs, updated = dry_run_mutation(original, operations)
-            count = write_mutation(sheet, original, updated, diffs)
-            _publish(
-                conn,
-                file_id,
-                path,
-                workbook.save,
-                sheets=[sheet_name],
-                operation_type="ai_mutation",
-                rows_affected=count,
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError as exc:
+            get_logger().warning(
+                "Could not remove the workbook publication journal: %s", type(exc).__name__
             )
 
 
@@ -513,7 +474,7 @@ def write_manual_changes(
             raise EditorError(400, "Every row must match the worksheet columns")
         sheet = _workbook_sheet(workbook, data.sheetName)
         original = read_sheet(sheet)
-        values = _sheet_values(data, legacy_formulas=True)
+        values = _sheet_values(data)
         rows = [tuple(map(comparable, row)) for row in original.rows or []]
         incoming = [tuple(map(comparable, row)) for row in values]
         old_columns = original.columns or []
@@ -553,26 +514,6 @@ def write_manual_changes(
     return modified
 
 
-def save_manual_edits(
-    file_id: str, sheets: list[SheetData], formatting_map: dict[str, CellFormatting]
-):
-    """Save edited cells and intentional formatting changes to a staged workbook."""
-    with get_connection() as conn:
-        _, path = _editable_file(conn, file_id)
-        with workbook_lock(path), closing(load_workbook(path)) as workbook:
-            modified = write_manual_changes(workbook, sheets, formatting_map)
-            if modified:
-                _publish(
-                    conn,
-                    file_id,
-                    path,
-                    workbook.save,
-                    sheets=modified,
-                    operation_type="manual",
-                    rows_affected=0,
-                )
-
-
 def refresh_duckdb_sheet(
     conn: duckdb.DuckDBPyConnection, file_id: str, sheet_name: str, file_path: Path
 ):
@@ -600,55 +541,38 @@ def refresh_duckdb_sheet(
     )
 
 
-def get_edit_history(file_id: str) -> list[HistoryRecord]:
-    """Execute the get_edit_history operation."""
-    conn = get_connection()
-    rows = conn.execute(
-        """
-        SELECT id, sheet_name, operation_type, rows_affected, applied_at
-        FROM edit_history
-        WHERE excel_file_id = ?
-        ORDER BY applied_at DESC
-        """,
-        [file_id],
-    ).fetchall()
-
+def get_file_versions(file_id: str) -> list[HistoryRecord]:
+    """Return available versions, newest first."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT id, version, operation, created_at, restored_from
+               FROM source_versions WHERE excel_file_id = ? ORDER BY version DESC""",
+            [file_id],
+        ).fetchall()
     return [
         HistoryRecord(
-            id=r[0],
-            sheetName=r[1],
-            operationType=r[2],
-            rowsAffected=r[3],
-            appliedAt=r[4],
+            id=row[0],
+            version=row[1],
+            operation=row[2],
+            createdAt=row[3],
+            restoredFrom=row[4],
+            current=index == 0,
         )
-        for r in rows
+        for index, row in enumerate(rows)
     ]
 
 
-def restore_backup(file_id: str, history_id: str):
-    """Restore an in-directory backup belonging to the selected file and revision."""
-    with get_connection() as conn:
-        _, path = _editable_file(conn, file_id)
-        lock = workbook_lock(path)
-        with lock:
-            row = conn.execute(
-                "SELECT backup_path FROM edit_history WHERE excel_file_id = ? AND id = ?",
-                [file_id, history_id],
-            ).fetchone()
-            if not row:
-                raise EditorError(404, "Backup file not found for this history entry")
-            backup = _backup_dir_path(row[0])
-            if not backup.is_file():
-                raise EditorError(404, "Backup file not found")
-            sheets = conn.execute(
-                "SELECT sheet_name FROM excel_sheets WHERE excel_file_id = ?", [file_id]
-            ).fetchall()
-            _publish(
-                conn,
-                file_id,
-                path,
-                lambda staged: shutil.copy2(backup, staged),
-                sheets=[name for (name,) in sheets],
-                operation_type="restore",
-                rows_affected=0,
-            )
+def get_file_version(conn, file_id: str, version_id: str | None = None) -> tuple[str, Path]:
+    """Resolve a selected snapshot, or the original import if none was selected."""
+    row = conn.execute(
+        """SELECT f.original_filename, v.path FROM source_versions v
+           JOIN excel_files f ON f.id = v.excel_file_id
+           WHERE f.id = ? AND ((? IS NULL AND v.version = 1) OR v.id = ?)""",
+        [file_id, version_id, version_id],
+    ).fetchone()
+    if not row:
+        raise EditorError(404, "The requested file version is unavailable.")
+    path = version_path(row[1])
+    if not path.is_file():
+        raise EditorError(404, "The stored file for this version is unavailable.")
+    return row[0], path

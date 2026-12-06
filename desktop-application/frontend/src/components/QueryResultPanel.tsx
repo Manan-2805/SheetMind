@@ -65,6 +65,7 @@ interface QueryResultPanelProps {
   onExport?: () => void;
   exporting?: boolean;
   exportLabel?: string;
+  origin?: { session_id?: string; query_id?: string };
 }
 
 function toNumber(value: unknown): number | null {
@@ -82,6 +83,7 @@ export function QueryResultPanel({
   title,
   subtitle,
   result,
+  origin,
 }: QueryResultPanelProps) {
   const fieldId = useId();
   const [chartType, setChartType] = useState<ChartType>("bar");
@@ -165,6 +167,8 @@ export function QueryResultPanel({
         title: title || "Chart",
         colors: PALETTES[paletteIndex].colors,
         output_format: format.toLowerCase(),
+        save_export: true,
+        ...origin,
       });
       if (blob) {
         const url = URL.createObjectURL(blob);

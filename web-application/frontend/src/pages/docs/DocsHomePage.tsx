@@ -52,9 +52,9 @@ const sections = [
   },
   {
     icon: Cpu,
-    title: 'Artifacts',
-    description: 'Access exported Excel files and charts from a persistent artifact store.',
-    path: '/docs/artifacts',
+    title: 'Exports',
+    description: 'Access exported Excel files and charts from a local file library.',
+    path: '/docs/exports',
   },
   {
     icon: Settings,

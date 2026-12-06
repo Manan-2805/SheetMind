@@ -52,7 +52,7 @@ class ChatMessageResponse(BaseModel):
     result_row_count: int | None = None
     result_data: ResultTable | None = None
     nl_summary: str | None = None
-    referenced_files: list[str] | None = None
+    source_sheet_ids: list[str] = Field(default_factory=list)
     session_title: str | None = None
     parent_user_message_id: str | None = None
     feedback: str | None = None
@@ -63,7 +63,6 @@ class ChatMessageResponse(BaseModel):
     total_ms: int | None = None
     model_name: str | None = None
     followups: list[str] | None = None
-    confidence_score: int | None = None
     is_typing: bool | None = None
     is_error: bool = False
     context_usage: "ChatContextUsage | None" = None
@@ -74,8 +73,7 @@ class SendMessageRequest(BaseModel):
     """Schema or class representation for SendMessageRequest."""
 
     content: str
-    referenced_files: list[str] = []
-    parent_user_message_id: str | None = None
+    source_sheet_ids: list[str] = Field(max_length=500)
     user_message_id: str | None = Field(default=None, pattern=r"^msg-[0-9a-f]{32}-u$")
 
 
@@ -126,12 +124,22 @@ class ChatSuggestionsResponse(BaseModel):
     needs_refresh: bool = False
 
 
+class ChatQuestionPreview(BaseModel):
+    """Small navigation entry for a saved question."""
+
+    id: str
+    content: str
+    created_at: datetime
+
+
 class ChatMessagePage(BaseModel):
     """An ordered page of whole conversation turns."""
 
     messages: list[ChatMessageResponse]
     previous_cursor: str | None = None
     has_newer: bool = False
+    questions: list[ChatQuestionPreview] = Field(default_factory=list)
+    last_context: "ChatContextUsage | None" = None
 
 
 class ChatQuestionMatch(BaseModel):
@@ -172,13 +180,5 @@ class ChatContextUsage(BaseModel):
     provider_prompt_tokens: int | None = None
 
 
-class ChatContextRequest(BaseModel):
-    """Preview a pending chat request without running a model."""
-
-    session_id: str | None = None
-    question: str = Field(default="", max_length=50000)
-    sheet_ids: list[str] | None = Field(default=None, max_length=500)
-    referenced_files: list[str] = Field(default_factory=list, max_length=50)
-
-
 ChatMessageResponse.model_rebuild()
+ChatMessagePage.model_rebuild()

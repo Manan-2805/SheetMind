@@ -16,9 +16,9 @@ from schemas.settings_schemas import (
 from services.duckdb_service import get_connection
 from services.storage_service import (
     get_app_root,
-    get_backups_dir,
     get_debug_prompts_dir,
     get_uploads_dir,
+    get_versions_dir,
     remove_chat_charts,
     remove_workbook_drafts,
 )
@@ -239,11 +239,11 @@ def delete_all_files_db() -> int:
             conn.execute(f'DROP TABLE main."{identifier}"')
         conn.execute("DELETE FROM excel_sheets")
         conn.execute("DELETE FROM excel_files")
-        conn.execute("DELETE FROM edit_history")
+        conn.execute("DELETE FROM source_versions")
         conn.execute("DELETE FROM settings WHERE id = ?", [CHAT_SUGGESTIONS_SETTINGS_ID])
         conn.commit()
 
-    for root in (get_uploads_dir(), get_backups_dir()):
+    for root in (get_uploads_dir(), get_versions_dir()):
         for path in root.iterdir():
             if path.is_symlink() or path.is_file():
                 path.unlink(missing_ok=True)

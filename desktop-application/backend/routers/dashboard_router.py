@@ -1,141 +1,106 @@
-"""Module containing dashboard_router functionality."""
+"""Pin, organize and refresh dashboard analyses."""
 
-import asyncio
-from typing import Any
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import ValidationError
+from fastapi import APIRouter, HTTPException, Path
 
-from schemas.common_schemas import SuccessResponse
-from schemas.dashboard import (
-    AIDashboardGenRequest,
-    AIDashboardGenResponse,
-    AINameGenRequest,
-    AINameGenResponse,
-    DashboardCreate,
-    DashboardRead,
-    DashboardUpdate,
-)
-from services import dashboard_service, llm_service
-from services.duckdb_service import get_connection
+from models.export_models import export_result
+from schemas.dashboard import DashboardRead, DashboardTitle, PinRequest, WidgetOrder
+from schemas.export_schemas import ExportResponse
+from services import dashboard_service as dashboards
 
 router = APIRouter(prefix="/dashboards", tags=["dashboards"])
+DashboardId = Annotated[str, Path(min_length=1, max_length=80)]
+
+
+def _run(action, *args):
+    try:
+        return action(*args)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (ValueError, TimeoutError) as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("", response_model=list[DashboardRead])
-def list_dashboards(
-    q: str | None = None,
-    filter: str = Query("all", description="all, favorites, recent"),
-    sort: str = Query("name", description="name, created, viewed"),
-):
-    """Execute the list_dashboards operation."""
-    try:
-        return dashboard_service.list_dashboards(q, filter, sort)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+def list_dashboards():
+    """List dashboard names."""
+    return dashboards.list_dashboards()
 
 
 @router.post("", response_model=DashboardRead)
-def create_dashboard(data: DashboardCreate):
-    """Execute the create_dashboard operation."""
-    try:
-        return dashboard_service.create_dashboard(data)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+def create_dashboard(body: DashboardTitle):
+    """Create a named dashboard."""
+    return dashboards.create_dashboard(body.title)
+
+
+@router.post("/pin", response_model=DashboardRead)
+def first_pin(body: PinRequest):
+    """Create a dashboard and pin its first result together."""
+    return _run(dashboards.pin, None, body)
 
 
 @router.get("/{dashboard_id}", response_model=DashboardRead)
-def get_dashboard(dashboard_id: str):
-    """Execute the get_dashboard operation."""
-    try:
-        dashboard = dashboard_service.get_dashboard(dashboard_id)
-        if not dashboard:
-            raise HTTPException(status_code=404, detail="Dashboard not found")
-        return dashboard
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+def get_dashboard(dashboard_id: DashboardId):
+    """Read dashboard widgets."""
+    return _run(dashboards.get_dashboard, dashboard_id)
 
 
 @router.put("/{dashboard_id}", response_model=DashboardRead)
-def update_dashboard(dashboard_id: str, data: DashboardUpdate):
-    """Execute the update_dashboard operation."""
-    try:
-        updated = dashboard_service.update_dashboard(dashboard_id, data)
-        if not updated:
-            raise HTTPException(status_code=404, detail="Dashboard not found")
-        return updated
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+def rename_dashboard(dashboard_id: DashboardId, body: DashboardTitle):
+    """Rename a dashboard."""
+    return _run(dashboards.rename_dashboard, dashboard_id, body.title)
 
 
-@router.delete("/{dashboard_id}", response_model=SuccessResponse)
-def delete_dashboard(dashboard_id: str):
-    """Execute the delete_dashboard operation."""
-    try:
-        success = dashboard_service.delete_dashboard(dashboard_id)
-        if not success:
-            raise HTTPException(status_code=404, detail="Dashboard not found")
-        return SuccessResponse(success=True)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+@router.delete("/{dashboard_id}", status_code=204)
+def delete_dashboard(dashboard_id: DashboardId):
+    """Delete a dashboard and its widgets."""
+    _run(dashboards.delete_dashboard, dashboard_id)
 
 
-@router.get("/{dashboard_id}/refresh", response_model=dict[str, Any])
-def refresh_dashboard(dashboard_id: str):
-    """Execute the refresh_dashboard operation."""
-    try:
-        results = dashboard_service.refresh_dashboard(dashboard_id)
-        return results
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+@router.post("/{dashboard_id}/pin", response_model=DashboardRead)
+def pin_widget(dashboard_id: DashboardId, body: PinRequest):
+    """Pin a result to an existing dashboard."""
+    return _run(dashboards.pin, dashboard_id, body)
 
 
-def _dashboard_name_context(data: AINameGenRequest) -> list[dict[str, Any]]:
-    conn = get_connection()
-    widgets_with_rich_context = []
-    for w in data.widgets:
-        widget_dict = w.model_dump()
-        if w.saved_query_id:
-            # Query saved_queries for details
-            sq_row = conn.execute(
-                "SELECT label, sql_query, natural_query FROM saved_queries WHERE id = ?",
-                [w.saved_query_id],
-            ).fetchone()
-            if sq_row:
-                widget_dict["query_name"] = sq_row[0]
-                widget_dict["sql_query"] = sq_row[1]
-                widget_dict["natural_query"] = sq_row[2]
-        widgets_with_rich_context.append(widget_dict)
-
-    return widgets_with_rich_context
+@router.post("/{dashboard_id}/refresh", response_model=DashboardRead)
+def refresh_dashboard(dashboard_id: DashboardId):
+    """Refresh every widget from published data."""
+    return _run(dashboards.refresh, dashboard_id)
 
 
-@router.post("/generate-name", response_model=AINameGenResponse)
-async def generate_dashboard_name(data: AINameGenRequest):
-    """Execute the generate_dashboard_name operation."""
-    try:
-        widgets_with_rich_context = await asyncio.to_thread(_dashboard_name_context, data)
-        title = await llm_service.generate_dashboard_name(widgets_with_rich_context)
-        return AINameGenResponse(title=title)
-    except llm_service.LLMResponseError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+@router.put("/{dashboard_id}/order", response_model=DashboardRead)
+def reorder_widgets(dashboard_id: DashboardId, body: WidgetOrder):
+    """Rearrange dashboard widgets."""
+    return _run(dashboards.reorder, dashboard_id, body.ids)
 
 
-@router.post("/generate-layout", response_model=AIDashboardGenResponse)
-async def generate_dashboard_layout(data: AIDashboardGenRequest):
-    """Generate a layout or report invalid provider output."""
-    try:
-        res = await llm_service.generate_dashboard_layout(data.description)
-        return AIDashboardGenResponse.model_validate(res)
-    except llm_service.LLMResponseError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=502, detail="The LLM returned an invalid dashboard layout."
-        ) from exc
+@router.put("/{dashboard_id}/widgets/{widget_id}", response_model=DashboardRead)
+def rename_widget(dashboard_id: DashboardId, widget_id: str, body: DashboardTitle):
+    """Rename one widget."""
+    return _run(dashboards.rename_widget, dashboard_id, widget_id, body.title)
+
+
+@router.delete("/{dashboard_id}/widgets/{widget_id}", response_model=DashboardRead)
+def delete_widget(dashboard_id: DashboardId, widget_id: str):
+    """Remove one widget."""
+    return _run(dashboards.delete_widget, dashboard_id, widget_id)
+
+
+@router.post("/{dashboard_id}/widgets/{widget_id}/refresh", response_model=DashboardRead)
+def refresh_widget(dashboard_id: DashboardId, widget_id: str):
+    """Refresh one widget from published data."""
+    return _run(dashboards.refresh, dashboard_id, widget_id)
+
+
+@router.post("/{dashboard_id}/widgets/{widget_id}/export", response_model=ExportResponse)
+def export_widget(dashboard_id: DashboardId, widget_id: str):
+    """Save a point-in-time workbook in Exports."""
+    dashboard = _run(dashboards.get_dashboard, dashboard_id)
+    widget = next((item for item in dashboard.widgets if item.id == widget_id), None)
+    if not widget:
+        raise HTTPException(404, "Widget not found.")
+    if widget.error or widget.result is None:
+        raise HTTPException(400, "Refresh the widget successfully before exporting.")
+    return export_result(widget.result, widget.title)

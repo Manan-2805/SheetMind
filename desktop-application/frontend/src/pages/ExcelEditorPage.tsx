@@ -2,17 +2,21 @@ import { AlertTriangle, ChevronLeft, Download, Save, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { downloadVersion, previewVersion } from "@/api/excelEditorApi";
 import { EditorAIPanel } from "@/components/editor/EditorAIPanel";
 import { EditorFileSelector } from "@/components/editor/EditorFileSelector";
 import { EditorGrid } from "@/components/editor/EditorGrid";
 import { EditorToolbar } from "@/components/editor/EditorToolbar";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAppDialog } from "@/hooks/useAppDialog";
 import { useExcelEditor } from "@/hooks/useExcelEditor";
+import { useToast } from "@/hooks/useToast";
+import type { SheetData } from "@/types/ExcelEditor";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 
 interface ExcelEditorPageProps {
   onViewChange: (
-    view: "chat" | "data-sources" | "settings" | "saved-queries" | "artifacts" | "excel-editor"
+    view: "chat" | "data-sources" | "settings" | "saved-queries" | "exports" | "excel-editor"
   ) => void;
 }
 
@@ -26,6 +30,7 @@ function EditorWorkspace({
   fileId,
   onViewChange,
 }: ExcelEditorPageProps & { fileId: string | null }) {
+  const { addToast } = useToast();
   const { confirmAction } = useAppDialog();
   const {
     availableFiles,
@@ -58,6 +63,7 @@ function EditorWorkspace({
     saveFile,
     downloadFile,
   } = useExcelEditor();
+  const [snapshotPreview, setSnapshotPreview] = useState<SheetData | null>(null);
   const [historyId, setHistoryId] = useState("");
   const navigate = useNavigate();
 
@@ -85,6 +91,7 @@ function EditorWorkspace({
   }
 
   const activeSheet = session.sheets[activeSheetIndex];
+  const selectedVersion = history.find((version) => version.id === historyId);
 
   const confirmStructureChange = async (axis: "rows" | "columns", apply: () => void) => {
     if (
@@ -139,7 +146,7 @@ function EditorWorkspace({
               }
             }}
           >
-            <summary className="cursor-pointer">History</summary>
+            <summary className="cursor-pointer">Version history</summary>
             <div className="absolute right-0 top-6 z-30 flex gap-2 rounded-lg border border-border-default material-popover p-2">
               <select
                 aria-label="Workbook revision"
@@ -150,10 +157,45 @@ function EditorWorkspace({
                 <option value="">Select a revision</option>
                 {history.map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {formatAbsoluteDateTime(entry.appliedAt)} · {entry.operationType}
+                    Version {entry.version}
+                    {entry.current ? " (current)" : ""} · {formatAbsoluteDateTime(entry.createdAt)}{" "}
+                    ·{" "}
+                    {entry.restoredFrom
+                      ? `Restored from ${entry.restoredFrom}`
+                      : entry.operation === "import"
+                        ? "Uploaded"
+                        : "Saved"}
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                className="desktop-list-action"
+                disabled={!selectedVersion || !fileId}
+                onClick={() => {
+                  if (selectedVersion && fileId)
+                    void previewVersion(fileId, selectedVersion.id, activeSheet.sheetName)
+                      .then(setSnapshotPreview)
+                      .catch(() =>
+                        addToast({ type: "error", title: "Version preview unavailable" })
+                      );
+                }}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                className="desktop-list-action"
+                disabled={!selectedVersion || !fileId}
+                onClick={() => {
+                  if (selectedVersion && fileId)
+                    void downloadVersion(fileId, selectedVersion, session.filename).catch(() =>
+                      addToast({ type: "error", title: "Version download unavailable" })
+                    );
+                }}
+              >
+                Download
+              </button>
               <button
                 type="button"
                 onClick={async () => {
@@ -297,6 +339,43 @@ function EditorWorkspace({
           />
         </Panel>
       </Group>
+      <Dialog
+        open={snapshotPreview !== null}
+        onOpenChange={(open) => !open && setSnapshotPreview(null)}
+      >
+        <DialogContent className="max-w-3xl">
+          <DialogTitle>
+            Version {selectedVersion?.version} · {snapshotPreview?.sheetName}
+          </DialogTitle>
+          <div className="max-h-[55vh] overflow-auto">
+            <table className="w-full text-left text-body">
+              <thead>
+                <tr>
+                  {snapshotPreview?.columns?.map((column) => (
+                    <th key={column} className="p-2">
+                      {column}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {snapshotPreview?.rows?.map((row, index) => (
+                  <tr key={JSON.stringify([index, row])}>
+                    {row.map((cell, position) => (
+                      <td
+                        key={snapshotPreview.columns?.[position]}
+                        className="border-t border-border-subtle p-2"
+                      >
+                        {String(cell ?? "")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

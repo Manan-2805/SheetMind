@@ -12,6 +12,7 @@ import pandas as pd
 from dependencies import current_username
 from models.chat_models import broadcast_datasource_status
 from services.duckdb_service import get_connection
+from services.excel_editor_service import workbook_lock
 from services.excel_import_service import (
     import_df_to_duckdb,
     read_csv_frame,
@@ -21,12 +22,11 @@ from services.excel_import_service import (
 from services.excel_import_service import (
     now_utc as _now,
 )
+from services.file_versions import copy_snapshot, fingerprint, next_snapshot
 from services.logging_service import get_logger
 from services.storage_service import list_account_users
 
-# The queue stores tuples of (username, file_id, file_path)
-task_queue = asyncio.Queue()
-active_tasks = set()
+ImportQueue = asyncio.Queue[tuple[str, str, str]]
 
 
 def _import_sheets(
@@ -84,7 +84,12 @@ def process_excel_file_sync(username: str, file_id: str, file_path: str):
     token = current_username.set(username)
     path = Path(file_path)
     try:
-        with get_connection() as conn:
+        with workbook_lock(path.resolve()), get_connection() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM excel_files WHERE id = ? AND status = 'pending'", [file_id]
+            ).fetchone():
+                return
+            version_id, snapshot = next_snapshot(path)
             conn.execute("UPDATE excel_files SET status = 'processing' WHERE id = ?", [file_id])
             conn.begin()
             try:
@@ -104,9 +109,15 @@ def process_excel_file_sync(username: str, file_id: str, file_path: str):
                     "WHERE id = ?",
                     [*counts, _now(), file_id],
                 )
+                copy_snapshot(path, snapshot)
+                conn.execute(
+                    "INSERT INTO source_versions VALUES (?, ?, 1, 'import', ?, ?, ?, NULL)",
+                    [version_id, file_id, _now(), str(snapshot), fingerprint(snapshot)],
+                )
                 conn.commit()
             except Exception as exc:
                 conn.rollback()
+                snapshot.unlink(missing_ok=True)
                 conn.execute(
                     "UPDATE excel_files SET status = 'error', error_message = ?, "
                     "updated_at = ? WHERE id = ?",
@@ -116,42 +127,32 @@ def process_excel_file_sync(username: str, file_id: str, file_path: str):
         current_username.reset(token)
 
 
-async def _process_wrapper(username: str, file_id: str, file_path: str):
-    """Wraps the sync function to run in a thread."""
-    await asyncio.to_thread(process_excel_file_sync, username, file_id, file_path)
-
-
-async def queue_worker():
-    """Execute the queue_worker operation."""
+async def queue_worker(queue: ImportQueue):
+    """Run bounded imports and let active publication finish during shutdown."""
     limit = min(5, max(1, os.cpu_count() or 1))
-    sem = asyncio.Semaphore(limit)
+    active: set[asyncio.Task] = set()
 
-    async def worker_task(username, file_id, file_path):
-        """Execute the worker_task operation."""
+    async def import_file(username, file_id, file_path):
         token = current_username.set(username)
         try:
-            async with sem:
-                task = asyncio.create_task(_process_wrapper(username, file_id, file_path))
-                await asyncio.sleep(0.05)
-                await broadcast_datasource_status()
-                await task
-                await broadcast_datasource_status()
+            await asyncio.to_thread(process_excel_file_sync, username, file_id, file_path)
+            await broadcast_datasource_status()
+        except Exception as exc:
+            get_logger().warning("Background import failed: %s", type(exc).__name__)
         finally:
             current_username.reset(token)
+            queue.task_done()
 
-    while True:
-        try:
-            username, file_id, file_path = await task_queue.get()
-
-            task = asyncio.create_task(worker_task(username, file_id, file_path))
-            active_tasks.add(task)
-            task.add_done_callback(active_tasks.discard)
-
-            task_queue.task_done()
-        except asyncio.CancelledError:
-            break
-        except Exception as exc:
-            get_logger().warning("Background import worker failed: %s", type(exc).__name__)
+    try:
+        while True:
+            if len(active) >= limit:
+                _, active = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
+            item = await queue.get()
+            active = {task for task in active if not task.done()}
+            active.add(asyncio.create_task(import_file(*item)))
+    finally:
+        if active:
+            await asyncio.gather(*active, return_exceptions=True)
 
 
 def _pending_imports() -> list[tuple[str, str, str]]:
@@ -176,7 +177,7 @@ def _pending_imports() -> list[tuple[str, str, str]]:
     return pending
 
 
-async def resume_pending_tasks() -> None:
+async def resume_pending_tasks(queue: ImportQueue) -> None:
     """Recover queued imports without blocking startup's event loop."""
     for task in await asyncio.to_thread(_pending_imports):
-        task_queue.put_nowait(task)
+        queue.put_nowait(task)

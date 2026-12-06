@@ -77,11 +77,11 @@ export function ChatMessageActions({
   const filteredActions = ACTIONS.filter((a) => {
     if (a.role !== "both" && a.role !== message.role) return false;
     if (a.key === "copyTable" && !message.sql_generated) return false;
-    return true;
+    return Boolean(handlers[a.key]);
   });
 
   return (
-    <div className="flex items-center gap-0.5 mt-1">
+    <div className="mt-1 flex flex-wrap items-center gap-0.5">
       {filteredActions.map(({ icon: Icon, label, key }) => {
         const isFeedbackAction = key === "thumbUp" || key === "thumbDown";
         const isSelected =

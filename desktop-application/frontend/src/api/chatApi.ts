@@ -1,7 +1,6 @@
 import axios, { type AxiosResponse } from "axios";
-
-import type { ArtifactExport } from "@/types/Artifact";
 import type { ChatContextUsage, ChatMessage, ChatSession, ResultTable } from "@/types/ChatMessage";
+import type { ExportFile } from "@/types/Export";
 
 import { apiClient as client } from "./apiClient";
 
@@ -15,21 +14,14 @@ export interface ChatSuggestion {
   sheet_ids: string[];
 }
 
-export async function getChatContext(
-  data: { session_id?: string; question?: string; sheet_ids?: string[] },
-  signal: AbortSignal
-): Promise<ChatContextUsage> {
-  try {
-    return (await client.post<ChatContextUsage>("/chat/context", data, { signal })).data;
-  } catch (error) {
-    handleError(error);
-  }
-}
+export type ChatQuestionPreview = Pick<ChatMessage, "id" | "content" | "created_at">;
 
 export interface ChatMessagePage {
   messages: ChatMessage[];
   previous_cursor: string | null;
   has_newer: boolean;
+  questions: ChatQuestionPreview[];
+  last_context: ChatContextUsage | null;
 }
 
 export interface ChatSearchResults {
@@ -158,14 +150,14 @@ export async function saveChatSources(sessionId: string, sheetIds: string[]): Pr
 export async function sendMessage(
   sessionId: string,
   content: string,
-  referencedFiles: string[],
+  sourceSheetIds: string[],
   signal?: AbortSignal,
   userMessageId?: string
 ): Promise<ChatMessage> {
   try {
     const res: AxiosResponse<ChatMessage> = await client.post(
       `/chat/sessions/${sessionId}/messages`,
-      { content, referenced_files: referencedFiles, user_message_id: userMessageId },
+      { content, source_sheet_ids: sourceSheetIds, user_message_id: userMessageId },
       { signal }
     );
     return res.data;
@@ -208,19 +200,15 @@ export async function setMessageFeedback(
 
 export async function regenerateMessage(
   sessionId: string,
-  content: string,
-  referencedFiles: string[],
+  parentUserMessageId: string,
   reason: string = "",
   instruction: string = "",
-  signal?: AbortSignal,
-  parentUserMessageId?: string
+  signal?: AbortSignal
 ): Promise<ChatMessage> {
   try {
     const res: AxiosResponse<ChatMessage> = await client.post(
       `/chat/sessions/${sessionId}/regenerate`,
       {
-        content,
-        referenced_files: referencedFiles,
         reason,
         instruction,
         parent_user_message_id: parentUserMessageId,
@@ -244,11 +232,9 @@ export async function getMessageData(messageId: string, page?: number): Promise<
   }
 }
 
-export async function exportMessage(messageId: string): Promise<ArtifactExport> {
+export async function exportMessage(messageId: string): Promise<ExportFile> {
   try {
-    const res: AxiosResponse<ArtifactExport> = await client.post(
-      `/chat/messages/${messageId}/export`
-    );
+    const res: AxiosResponse<ExportFile> = await client.post(`/chat/messages/${messageId}/export`);
     return res.data;
   } catch (error) {
     handleError(error);
@@ -263,6 +249,9 @@ export async function generateChart(params: {
   title?: string;
   colors?: string[];
   output_format?: string;
+  save_export?: boolean;
+  session_id?: string;
+  query_id?: string;
   value_key?: string;
 }): Promise<Blob> {
   try {
@@ -287,13 +276,13 @@ export async function editMessage(
   sessionId: string,
   messageId: string,
   content: string,
-  referencedFiles: string[],
+  sourceSheetIds: string[],
   signal?: AbortSignal
 ): Promise<ChatMessage> {
   try {
     const res: AxiosResponse<ChatMessage> = await client.put(
       `/chat/sessions/${sessionId}/messages/${messageId}`,
-      { content, referenced_files: referencedFiles },
+      { content, source_sheet_ids: sourceSheetIds },
       { signal }
     );
     return res.data;

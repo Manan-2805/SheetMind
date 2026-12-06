@@ -5,9 +5,9 @@ import { Toast } from "@/components/ui/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HistoryDrawer } from "@/drawers/HistoryDrawer";
 import { useChat } from "@/hooks/useChat";
-import { ArtifactsPage } from "@/pages/ArtifactsPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { DataSourcesPage } from "@/pages/DataSourcesPage";
+import { ExportsPage } from "@/pages/ExportsPage";
 import { SavedQueriesPage } from "@/pages/SavedQueriesPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { websocketService } from "@/services/websocketService";
@@ -30,7 +30,7 @@ type ActiveView =
   | "data-sources"
   | "settings"
   | "saved-queries"
-  | "artifacts"
+  | "exports"
   | "excel-editor"
   | "dashboards";
 type ActiveDrawer = "history" | null;
@@ -53,6 +53,8 @@ export function AppShell() {
     activeSessionId,
     sessions,
     messages,
+    questions,
+    lastContext,
     isLoadingMessages,
     hasOlderMessages,
     hasNewerMessages,
@@ -85,7 +87,7 @@ export function AppShell() {
       "data-sources",
       "settings",
       "saved-queries",
-      "artifacts",
+      "exports",
       "excel-editor",
       "dashboards",
     ].includes(match?.[1] ?? "");
@@ -111,7 +113,7 @@ export function AppShell() {
   const getActiveView = (): ActiveView => {
     if (pathname.startsWith("/data-sources")) return "data-sources";
     if (pathname.startsWith("/saved-queries")) return "saved-queries";
-    if (pathname.startsWith("/artifacts")) return "artifacts";
+    if (pathname.startsWith("/exports")) return "exports";
     if (pathname.startsWith("/settings")) return "settings";
     if (pathname.startsWith("/excel-editor")) return "excel-editor";
     if (pathname.startsWith("/dashboards")) return "dashboards";
@@ -123,7 +125,7 @@ export function AppShell() {
       if (view === "chat") navigate("/");
       if (view === "data-sources") navigate("/data-sources");
       if (view === "saved-queries") navigate("/saved-queries");
-      if (view === "artifacts") navigate("/artifacts");
+      if (view === "exports") navigate("/exports");
       if (view === "settings") navigate("/settings");
       if (view === "excel-editor") navigate("/excel-editor");
       if (view === "dashboards") navigate("/dashboards");
@@ -150,8 +152,8 @@ export function AppShell() {
   );
 
   const handleChatSent = useCallback(
-    async (content: string, files?: string[], sourceIds?: string[]) => {
-      await sendChatMessage(content, files, sourceIds);
+    async (content: string, sourceIds: string[]) => {
+      await sendChatMessage(content, sourceIds);
     },
     [sendChatMessage]
   );
@@ -189,7 +191,7 @@ export function AppShell() {
             <Routes>
               <Route path="/data-sources" element={<DataSourcesPage />} />
               <Route path="/saved-queries" element={<SavedQueriesPage />} />
-              <Route path="/artifacts" element={<ArtifactsPage />} />
+              <Route path="/exports" element={<ExportsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route
                 path="/excel-editor"
@@ -215,6 +217,11 @@ export function AppShell() {
                     key={activeSessionId ?? "new"}
                     onNewChat={handleNewChat}
                     messages={messages}
+                    questions={questions}
+                    lastContext={lastContext}
+                    onJumpToQuestion={(id) =>
+                      activeSessionId && handleSelectSession(activeSessionId, id)
+                    }
                     isLoadingMessages={isLoadingMessages}
                     isSending={isSending}
                     stopGeneration={stopGeneration}
@@ -240,7 +247,7 @@ export function AppShell() {
                     onEditMessage={editMessage}
                     onRegenerateSubmit={regenerateResponse}
                     followups={followups}
-                    onFollowupClick={(text) => sendChatMessage(text)}
+                    onFollowupClick={(text) => sendChatMessage(text, sourceSheetIds ?? [])}
                     sqlRetryStatus={sqlRetryStatus}
                   />
                 }
@@ -268,7 +275,7 @@ export function AppShell() {
                     onEditMessage={editMessage}
                     onRegenerateSubmit={regenerateResponse}
                     followups={[]}
-                    onFollowupClick={(text) => sendChatMessage(text)}
+                    onFollowupClick={(text) => sendChatMessage(text, sourceSheetIds ?? [])}
                     sqlRetryStatus={null}
                   />
                 }

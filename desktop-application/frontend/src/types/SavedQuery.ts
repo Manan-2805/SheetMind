@@ -11,6 +11,5 @@ export interface SavedQuery {
 
 export interface CreateSavedQueryRequest {
   label: string;
-  nl_query: string;
-  sql_query: string;
+  message_id: string;
 }

@@ -1,17 +1,16 @@
 """Module containing saved_queries_router functionality."""
 
-import re
-from datetime import UTC, datetime
+from datetime import datetime
 
-import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 import models.saved_query_models as sq_models
-from models import artifact_models, chat_models
-from schemas.artifact_schemas import ArtifactExportResponse
+from models import chat_models, export_models
+from models.chat_source_models import selected_tables
 from schemas.chat_schemas import ResultTable
 from schemas.common_schemas import SuccessResponse
+from schemas.export_schemas import ExportResponse
 from schemas.saved_query_schemas import (
     CreateSavedQueryRequest,
     SavedQueryResponse,
@@ -20,7 +19,6 @@ from schemas.saved_query_schemas import (
 from services.duckdb_service import get_connection
 from services.query_service import get_result_row_limit
 from services.sql_guard import run_user_query
-from services.storage_service import get_exports_dir
 
 router = APIRouter(prefix="/saved-queries", tags=["saved-queries"])
 
@@ -69,11 +67,17 @@ def get_saved_queries(
 @router.post("", response_model=SavedQueryResponse)
 def create_saved_query(body: CreateSavedQueryRequest) -> SavedQueryResponse:
     """Execute the create_saved_query operation."""
-    return sq_models.create(
-        label=body.label,
-        nl_query=body.nl_query,
-        sql_query=body.sql_query,
-    )
+    try:
+        with get_connection() as conn:
+            sql, _, sheets = chat_models.get_message_query(conn, body.message_id)
+            question = conn.execute(
+                "SELECT q.content FROM chat_messages a LEFT JOIN chat_messages q "
+                "ON q.id = a.parent_user_message_id WHERE a.id = ?",
+                [body.message_id],
+            ).fetchone()
+        return sq_models.create(body.label, question[0] or body.label, sql, sheets)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.put("/{query_id}/favorite", response_model=SavedQueryResponse)
@@ -101,6 +105,22 @@ def delete_saved_query(query_id: str) -> SuccessResponse:
     return SuccessResponse(success=True)
 
 
+def _run_query(query_id: str, sql: str, page: int = 1, page_size: int | None = None):
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT source_sheet_ids FROM saved_queries WHERE id = ?", [query_id]
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Saved query not found.")
+        try:
+            scope = {item["table_name"] for item in selected_tables(conn, row[0])}
+            return run_user_query(
+                conn, sql, get_result_row_limit(), page, page_size, allowed_tables=scope
+            )
+        except (ValueError, TimeoutError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/{query_id}/run", response_model=RunSavedQueryResponse)
 def run_saved_query(
     query_id: str,
@@ -112,14 +132,7 @@ def run_saved_query(
     if not saved_query:
         raise HTTPException(status_code=404, detail="Saved query not found")
 
-    conn = get_connection()
-    try:
-        result_table = run_user_query(
-            conn, saved_query.sql_query, get_result_row_limit(), page, page_size
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"SQL Execution Failed: {exc!s}") from exc
-
+    result_table = _run_query(query_id, saved_query.sql_query, page, page_size)
     sq_models.mark_used(query_id)
 
     return RunSavedQueryResponse(
@@ -131,35 +144,13 @@ def run_saved_query(
     )
 
 
-@router.post("/{query_id}/export", response_model=ArtifactExportResponse)
-def export_saved_query(query_id: str) -> ArtifactExportResponse:
+@router.post("/{query_id}/export", response_model=ExportResponse)
+def export_saved_query(query_id: str) -> ExportResponse:
     """Execute the export_saved_query operation."""
     saved_query = sq_models.get_by_id(query_id)
     if not saved_query:
         raise HTTPException(status_code=404, detail="Saved query not found")
 
-    conn = get_connection()
-    try:
-        result_table = run_user_query(conn, saved_query.sql_query, get_result_row_limit())
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"SQL Execution Failed: {exc!s}") from exc
-
+    result = _run_query(query_id, saved_query.sql_query)
     sq_models.mark_used(query_id)
-
-    exports_dir = get_exports_dir()
-    safe_label = re.sub(r"[^0-9A-Za-z_]+", "_", saved_query.label).strip("_") or "saved_query"
-    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    filename = f"{safe_label}_{timestamp}.xlsx"
-    file_path = exports_dir / filename
-    pd.DataFrame(
-        result_table.rows, columns=[column.key for column in result_table.columns]
-    ).to_excel(file_path, index=False)
-    file_size = file_path.stat().st_size
-
-    return artifact_models.create_export(
-        filename=filename,
-        file_path=str(file_path),
-        file_size_bytes=file_size,
-        title=saved_query.label,
-        source_message_id=None,
-    )
+    return export_models.export_result(result, saved_query.label, query_id=query_id)

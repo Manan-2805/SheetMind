@@ -1,28 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { getChatContext } from "@/api/chatApi";
 import { updateSettings } from "@/api/settingsApi";
-import type { ChatContextUsage } from "@/types/ChatMessage";
 
 export function ChatInstructionsSettings({ initial }: { initial: string }) {
   const [instructions, setInstructions] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [lastPreview, setPreview] = useState<{ saved: string; data: ChatContextUsage } | null>(
-    null
-  );
-  const preview = lastPreview?.saved === saved ? lastPreview.data : null;
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void getChatContext({}, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setPreview({ saved, data });
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [saved]);
 
   const save = async (value: string) => {
     setBusy(true);
@@ -74,28 +58,6 @@ export function ChatInstructionsSettings({ initial }: { initial: string }) {
         </button>
         {status && <output className="text-ui-label">{status}</output>}
       </div>
-      {preview && (
-        <details className="text-body">
-          <summary className="cursor-pointer">
-            Effective prompt preview · ≈{preview.estimated_input_tokens.toLocaleString()} input
-            tokens
-          </summary>
-          <p className="my-2 text-ui-label text-text-secondary">
-            This preview uses the current saved settings. A chat inserts its own selected schemas,
-            question, and conversation context.
-          </p>
-          {preview.sections.map((section) => (
-            <details key={section.name} className="mt-2 border-t border-border-subtle pt-2">
-              <summary className="cursor-pointer">
-                {section.name} · ≈{section.tokens.toLocaleString()} tokens
-              </summary>
-              <pre className="max-h-56 overflow-auto whitespace-pre-wrap text-ui-label text-text-secondary">
-                {section.text || "No text in this section for the preview."}
-              </pre>
-            </details>
-          ))}
-        </details>
-      )}
     </section>
   );
 }

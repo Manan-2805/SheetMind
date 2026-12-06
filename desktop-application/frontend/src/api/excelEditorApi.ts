@@ -1,13 +1,13 @@
 import { isAxiosError } from "axios";
 import type {
   CellFormatting,
-  CellValue,
   DiffRow,
   ExcelEditorFile,
   MutationOperation,
   MutationOperationType,
   SheetData,
 } from "@/types/ExcelEditor";
+import { downloadBlob } from "@/utils/downloadBlob";
 import { apiClient as client } from "./apiClient";
 
 const API_BASE = "/excel-editor";
@@ -84,12 +84,7 @@ export const downloadWorkbook = async (
     params: { file_id: fileId },
     responseType: "blob",
   });
-  const url = URL.createObjectURL(response.data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = draft ? filename.replace(/\.xlsx$/i, "-draft.xlsx") : filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(response.data, draft ? filename.replace(/\.xlsx$/i, "-draft.xlsx") : filename);
 };
 
 export const getSheetData = async (fileId: string, sheetName: string): Promise<SheetData> => {
@@ -113,40 +108,19 @@ export const mutateFile = async (params: {
   fileId: string;
   sheetName: string;
   userInstruction: string;
-  currentRows?: CellValue[][];
-  columns?: string[];
-  draftRevision?: string;
+  draftRevision: string;
 }): Promise<MutationResponse> => {
   const resp = await client.post(`${API_BASE}/mutate`, params);
   return resp.data;
 };
 
-export const applyMutation = async (params: {
-  fileId: string;
-  sheetName: string;
-  operations: MutationOperation[];
-  currentRows: CellValue[][];
-  columns: string[];
-}): Promise<{ success: boolean }> => {
-  const resp = await client.post(`${API_BASE}/apply`, params);
-  return resp.data;
-};
-
-export const saveEdits = async (params: {
-  fileId: string;
-  sheets: SheetData[];
-  formattingMap: Record<string, CellFormatting>;
-}): Promise<{ success: boolean }> => {
-  const resp = await client.post(`${API_BASE}/save`, params);
-  return resp.data;
-};
-
 export interface HistoryRecord {
   id: string;
-  sheetName: string;
-  operationType: string;
-  rowsAffected: number;
-  appliedAt: string;
+  version: number;
+  operation: string;
+  createdAt: string;
+  restoredFrom: number | null;
+  current: boolean;
 }
 
 export const getHistory = async (fileId: string): Promise<HistoryRecord[]> => {
@@ -154,13 +128,20 @@ export const getHistory = async (fileId: string): Promise<HistoryRecord[]> => {
   return resp.data.history;
 };
 
-export const restoreBackup = async (
-  fileId: string,
-  historyId: string
-): Promise<{ success: boolean }> => {
-  const resp = await client.post(`${API_BASE}/restore`, { fileId, historyId });
-  return resp.data;
-};
+export async function previewVersion(fileId: string, versionId: string, sheet?: string) {
+  return (
+    await client.get<SheetData>(`${API_BASE}/history/${fileId}/${versionId}/preview`, {
+      params: { sheet },
+    })
+  ).data;
+}
+
+export async function downloadVersion(fileId: string, version: HistoryRecord, filename: string) {
+  const response = await client.get<Blob>(`${API_BASE}/history/${fileId}/${version.id}/download`, {
+    responseType: "blob",
+  });
+  downloadBlob(response.data, filename.replace(/\.xlsx$/i, `-version-${version.version}.xlsx`));
+}
 
 export function describeEditorError(error: unknown, fallback: string): string {
   if (isAxiosError(error) && typeof error.response?.data?.detail === "string") {

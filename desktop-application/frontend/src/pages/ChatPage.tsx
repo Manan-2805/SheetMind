@@ -1,6 +1,11 @@
 import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { exportMessage, getMessageData, setMessageFeedback } from "@/api/chatApi";
+import {
+  type ChatQuestionPreview,
+  exportMessage,
+  getMessageData,
+  setMessageFeedback,
+} from "@/api/chatApi";
 import { getDataSources } from "@/api/dataSourcesApi";
 import { createSavedQuery, generateLabel } from "@/api/savedQueriesApi";
 import { ChatContextIndicator } from "@/components/chat/ChatContextIndicator";
@@ -10,23 +15,32 @@ import { ChatMessage } from "@/components/chat/ChatMessage";
 import { ChatSourcesPicker } from "@/components/chat/ChatSourcesPicker";
 import { FeedbackModal } from "@/components/chat/FeedbackModal";
 import { RegenerateModal } from "@/components/chat/RegenerateModal";
+import { PinDashboardDialog } from "@/components/dashboard/PinDashboardDialog";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonChatMessage } from "@/components/skeletons/SkeletonChatMessage";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAppDialog } from "@/hooks/useAppDialog";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
-import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
+import type {
+  ChatContextUsage,
+  ChatMessage as ChatMessageType,
+  ResultTable,
+} from "@/types/ChatMessage";
 import type { DataSource } from "@/types/DataSource";
 
 interface ChatPageProps {
   messages: ChatMessageType[];
+  questions?: ChatQuestionPreview[];
+  lastContext?: ChatContextUsage | null;
+  onJumpToQuestion?: (id: string) => void;
   isLoadingMessages: boolean;
   isSending: boolean;
   stopGeneration: () => void;
   sendError: string | null;
   onRetrySend?: () => Promise<void>;
-  sendChatMessage: (content: string, files?: string[], sources?: string[]) => Promise<void>;
+  sendChatMessage: (content: string, sourceIds: string[]) => Promise<void>;
   sourceSheetIds: string[] | null;
   onUpdateSources: (ids: string[]) => Promise<void>;
   loadSessions: () => Promise<void>;
@@ -56,6 +70,9 @@ interface SaveQueryState {
 
 export function ChatPage({
   messages,
+  questions = [],
+  lastContext,
+  onJumpToQuestion,
   isLoadingMessages,
   isSending,
   stopGeneration,
@@ -96,6 +113,7 @@ export function ChatPage({
   const isFirstLoad = useRef(true);
   const [sourceFiles, setSourceFiles] = useState<DataSource[] | null>(null);
   const [sqlModal, setSqlModal] = useState<{ sql: string } | null>(null);
+  const [pinResult, setPinResult] = useState<ChatMessageType | null>(null);
   const [saveModal, setSaveModal] = useState<SaveQueryState | null>(null);
   const [saveLabel, setSaveLabel] = useState("");
   const [isGeneratingLabel, setIsGeneratingLabel] = useState(false);
@@ -191,13 +209,17 @@ export function ChatPage({
     const current =
       users.findLast((item) => item.getBoundingClientRect().top <= viewport.top + 100) ?? users[0];
     setActiveDot(current?.dataset.messageId ?? null);
-    if (
-      scroll.scrollTop > 90 ||
-      !hasOlderMessages ||
-      isLoadingOlder ||
-      scrollAnchor.current ||
-      !onLoadOlder
-    )
+    if (scrollAnchor.current) {
+      scrollAnchor.current.top = scroll.scrollTop;
+      scrollAnchor.current.height = scroll.scrollHeight;
+    } else if (scroll.scrollTop <= 90) {
+      loadOlder();
+    }
+  };
+
+  const loadOlder = () => {
+    const scroll = scrollRef.current;
+    if (!scroll || !hasOlderMessages || isLoadingOlder || scrollAnchor.current || !onLoadOlder)
       return;
     scrollAnchor.current = {
       first: messages[0]?.id,
@@ -218,15 +240,15 @@ export function ChatPage({
   const availableSheetIds = (sourceFiles ?? []).flatMap((source) =>
     source.sheets.map((sheet) => sheet.id)
   );
-  const selectedSheets = sourceSheetIds
-    ? availableSheetIds.filter((id) => sourceSheetIds.includes(id))
-    : availableSheetIds;
+  const selectedSheets = sourceSheetIds ?? [];
+  const hasMissingSources =
+    sourceFiles !== null && selectedSheets.some((id) => !availableSheetIds.includes(id));
 
-  const handleSend = async (text: string, files: string[]) => {
-    if (!text || isSending || hasNewerMessages) return;
+  const handleSend = async (text: string) => {
+    if (!text || isSending || hasNewerMessages || hasMissingSources) return;
     atLatest.current = true;
     setInputValue("");
-    await sendChatMessage(text, files, selectedSheets);
+    await sendChatMessage(text, selectedSheets);
   };
 
   const handleSuggestion = (text: string) => {
@@ -373,7 +395,7 @@ export function ChatPage({
         addToast({
           type: "success",
           title: "Exported",
-          description: "Excel file saved to artifacts",
+          description: "Excel file saved to Exports",
         });
       } catch {
         addToast({ type: "error", title: "Error", description: "Could not export to Excel" });
@@ -427,8 +449,7 @@ export function ChatPage({
     try {
       await createSavedQuery({
         label: saveLabel.trim(),
-        nl_query: saveModal.nlQuery,
-        sql_query: saveModal.msg.sql_generated ?? "",
+        message_id: saveModal.msg.id,
       });
       addToast({
         type: "success",
@@ -541,7 +562,6 @@ export function ChatPage({
     });
   };
 
-  const loadedQuestions = messages.filter((message) => message.role === "user");
   const isEmpty = messages.length === 0 && !isLoadingMessages;
 
   return (
@@ -575,7 +595,7 @@ export function ChatPage({
             <div
               ref={scrollRef}
               onScroll={(event) => updateScroll(event.currentTarget)}
-              className="flex-1 overflow-y-auto px-6 py-4 scrollbar-thin [overflow-anchor:none]"
+              className="min-w-0 flex-1 overflow-y-auto px-3 py-4 scrollbar-thin [overflow-anchor:none] sm:px-6"
               data-chat-transcript
             >
               <div className="mx-auto max-w-3xl">
@@ -583,6 +603,18 @@ export function ChatPage({
                   <output className="material-popover absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-lg px-3 py-1 text-ui-label">
                     Loading older messages…
                   </output>
+                )}
+                {hasOlderMessages && (
+                  <div className="mb-3 flex justify-center">
+                    <button
+                      type="button"
+                      className="desktop-list-action"
+                      disabled={isLoadingOlder}
+                      onClick={loadOlder}
+                    >
+                      Load older messages
+                    </button>
+                  </div>
                 )}
                 {groupedMessages.map((msg: ChatMessageType & { versions?: ChatMessageType[] }) => (
                   <div
@@ -619,8 +651,10 @@ export function ChatPage({
                       onDownload={() => handleExport(msg)}
                       onViewSQL={() => handleViewSQL(msg)}
                       onStar={() => handleOpenSaveModal(msg)}
+                      onPin={() => setPinResult(msg)}
                       onCopy={() => handleCopyMessage(msg)}
-                      onEdit={(_id, content, files) => handleEditMessage(msg, content, files)}
+                      sourceFiles={sourceFiles ?? []}
+                      onEdit={(_id, content, ids) => handleEditMessage(msg, content, ids)}
                       onDelete={() => handleDeleteMessage(msg)}
                       onVersionChange={(delta: number) =>
                         msg.parent_user_message_id &&
@@ -653,36 +687,35 @@ export function ChatPage({
                 )}
               </div>
             </div>
-            {loadedQuestions.length >= 8 && (
+            {questions.length > 0 && (
               <nav
-                aria-label="Loaded chat questions"
-                className="material-surface absolute right-2 top-12 hidden max-h-[65%] overflow-auto rounded-full px-1 py-2 md:block"
+                aria-label="Chat questions"
+                className="material-surface my-auto mr-1 flex max-h-[75%] shrink-0 flex-col overflow-y-auto rounded-2xl p-0.5 sm:mr-2"
               >
-                {loadedQuestions.map((question) => (
-                  <button
-                    type="button"
-                    key={question.id}
-                    onClick={() => jumpTo(question.id)}
-                    aria-current={activeDot === question.id}
-                    title={question.content}
-                    aria-label={question.content.slice(0, 140)}
-                    className="grid size-6 place-items-center rounded-full hover:bg-bg-hover"
-                  >
-                    <span
-                      className={
-                        activeDot === question.id
-                          ? "size-2.5 rounded-full bg-accent"
-                          : "size-1.5 rounded-full bg-text-secondary"
+                {questions.map((question) => (
+                  <Tooltip key={question.id}>
+                    <TooltipTrigger
+                      onClick={() => {
+                        if (!jumpTo(question.id)) onJumpToQuestion?.(question.id);
+                      }}
+                      aria-current={
+                        activeDot === question.id ||
+                        (activeDot === null && question.id === questions.at(-1)?.id)
                       }
-                    />
-                  </button>
+                      aria-label={question.content}
+                      className="group grid size-6 shrink-0 place-items-center rounded-full hover:bg-bg-hover aria-current:bg-accent/15"
+                    >
+                      <span className="size-1.5 rounded-full bg-text-secondary group-aria-current:size-2.5 group-aria-current:bg-accent" />
+                    </TooltipTrigger>
+                    <TooltipContent side="left">{question.content}</TooltipContent>
+                  </Tooltip>
                 ))}
               </nav>
             )}
             {(showLatest || hasNewerMessages) && (
               <button
                 type="button"
-                className="material-surface absolute right-5 bottom-3 rounded-full px-4 py-2 text-ui-label"
+                className="material-surface absolute right-10 bottom-3 rounded-full px-4 py-2 text-ui-label"
                 onClick={jumpToLatest}
               >
                 Jump to latest
@@ -691,13 +724,7 @@ export function ChatPage({
           </div>
         )}
 
-        <div className="mx-auto w-full max-w-3xl px-6 pb-4">
-          <ChatSourcesPicker
-            files={sourceFiles ?? []}
-            selected={selectedSheets}
-            disabled={isSending || isLoadingMessages || sourceFiles === null}
-            onApply={onUpdateSources}
-          />
+        <div className="mx-auto w-full max-w-3xl px-3 pb-4 sm:px-6">
           {sendError && (
             <div
               role="alert"
@@ -716,18 +743,31 @@ export function ChatPage({
               )}
             </div>
           )}
-          <ChatContextIndicator
-            sessionId={activeSessionId}
-            question={inputValue}
-            sheetIds={selectedSheets}
-            lastUsage={messages.findLast((message) => message.context_usage)?.context_usage}
-            enabled={!isSending && sourceFiles !== null}
-          />
+          {hasMissingSources && (
+            <p role="status" className="mb-2 text-ui-label text-destructive">
+              A selected sheet is unavailable. Review Sources to continue.
+            </p>
+          )}
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <ChatSourcesPicker
+              files={sourceFiles ?? []}
+              selected={selectedSheets}
+              disabled={isSending || isLoadingMessages || sourceFiles === null}
+              onApply={onUpdateSources}
+            />
+            <ChatContextIndicator usage={lastContext ?? undefined} />
+          </div>
           <ChatInput
             value={inputValue}
             onChange={setInputValue}
             onSend={handleSend}
-            isLoading={isSending || isLoadingMessages || hasNewerMessages || sourceFiles === null}
+            isLoading={
+              isSending ||
+              isLoadingMessages ||
+              hasNewerMessages ||
+              sourceFiles === null ||
+              hasMissingSources
+            }
             onStop={isSending ? stopGeneration : undefined}
             followups={followups}
             onFollowupClick={onFollowupClick}
@@ -735,6 +775,17 @@ export function ChatPage({
         </div>
       </div>
 
+      {pinResult && (
+        <PinDashboardDialog
+          title={
+            messages.find(({ id }) => id === pinResult.parent_user_message_id)?.content ??
+            "Chat analysis"
+          }
+          origin={{ message_id: pinResult.id }}
+          result={pinResult.result_data}
+          onClose={() => setPinResult(null)}
+        />
+      )}
       {/* SQL Modal */}
       {sqlModal && (
         <Dialog
@@ -936,6 +987,7 @@ export function ChatPage({
           onClose={() => setActiveResult(null)}
           title="Chat result"
           result={activeResult.result}
+          origin={{ session_id: activeResult.message.session_id }}
           onExport={() => handleExport(activeResult.message)}
           exporting={isExporting}
           exportLabel="Export to Excel"

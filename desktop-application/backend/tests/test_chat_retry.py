@@ -33,20 +33,14 @@ class ChatRetryTests(IsolatedAsyncioTestCase):
             side_effect=[ProviderRequestError("Temporary failure"), {"message": "Recovered"}],
         ) as generate:
             with self.assertRaises(ProviderRequestError):
-                await create_message(
-                    session.id, "Question", ["Orders.xlsx"], user_message_id=message_id
-                )
-            answer = await create_message(
-                session.id, "Question", ["Orders.xlsx"], user_message_id=message_id
-            )
-            repeated = await create_message(
-                session.id, "Question", ["Orders.xlsx"], user_message_id=message_id
-            )
+                await create_message(session.id, "Question", [], user_message_id=message_id)
+            answer = await create_message(session.id, "Question", [], user_message_id=message_id)
+            repeated = await create_message(session.id, "Question", [], user_message_id=message_id)
         self.assertEqual(generate.await_count, 2)
         self.assertEqual(answer.id, repeated.id)
         messages = get_messages(session.id)
         self.assertEqual([item.role for item in messages], ["user", "assistant"])
-        self.assertEqual(messages[0].referenced_files, ["Orders.xlsx"])
+        self.assertEqual(messages[0].source_sheet_ids, [])
         self.assertEqual(messages[1].parent_user_message_id, message_id)
 
     async def test_saved_sql_failure_can_be_retried(self):
@@ -54,15 +48,13 @@ class ChatRetryTests(IsolatedAsyncioTestCase):
         session = create_session()
         invalid_sql = {"sql": "SELECT * FROM settings", "message": ""}
         with patch("models.chat_models.generate_sql", return_value=invalid_sql):
-            failure = await create_message(session.id, "Count orders", ["Orders.xlsx"])
+            failure = await create_message(session.id, "Count orders", [])
         question, saved_failure = get_messages(session.id)
         self.assertTrue(failure.is_error)
         self.assertTrue(saved_failure.is_error)
 
         with patch("models.chat_models.generate_sql", return_value={"message": "Recovered"}):
-            answer = await regenerate_response(
-                session.id, question.content, question.referenced_files, question.id
-            )
+            answer = await regenerate_response(session.id, question.id)
         self.assertFalse(answer.is_error)
         self.assertEqual(answer.parent_user_message_id, question.id)
         self.assertEqual(sum(m.role == "user" for m in get_messages(session.id)), 1)
@@ -80,14 +72,14 @@ class ChatRetryTests(IsolatedAsyncioTestCase):
             ),
             self.assertRaises(ProviderRequestError),
         ):
-            await edit_user_message(session.id, message_id, "Edited question", ["Orders.xlsx"])
+            await edit_user_message(session.id, message_id, "Edited question", [])
         (question,) = get_messages(session.id)
         self.assertEqual(question.id, message_id)
         self.assertEqual(question.content, "Edited question")
-        self.assertEqual(question.referenced_files, ["Orders.xlsx"])
+        self.assertEqual(question.source_sheet_ids, [])
 
         with patch("models.chat_models.generate_sql", return_value={"message": "Edited answer"}):
             recovered = await edit_user_message(
-                session.id, message_id, question.content, question.referenced_files
+                session.id, message_id, question.content, question.source_sheet_ids
             )
         self.assertEqual(recovered.parent_user_message_id, message_id)

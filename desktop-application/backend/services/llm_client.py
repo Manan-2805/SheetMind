@@ -1,8 +1,9 @@
 """Share provider connection pools across desktop LLM calls."""
 
 import asyncio
+import json
 from collections.abc import Iterable
-from typing import cast
+from typing import Any, cast
 
 from httpx import AsyncClient
 from openai import (
@@ -150,3 +151,18 @@ async def complete_openai(
     ):
         raise ProviderRequestError("The selected model returned no text. Check its chat settings.")
     return completion
+
+
+async def complete_openai_json(
+    settings: OpenAISettingsSchema, messages: list[dict[str, str]], *, interactive: bool = False
+) -> dict[str, Any]:
+    """Read a JSON object without logging supplier response content."""
+    reply = await complete_openai(settings, messages, json_object=True, interactive=interactive)
+    try:
+        data = json.loads(unwrap_json_fence(reply.choices[0].message.content))
+        if not isinstance(data, dict) or not data:
+            raise ValueError("Expected a nonempty JSON object.")
+    except (ValueError, TypeError):
+        get_logger().warning("The provider returned invalid JSON for a structured response.")
+        raise ValueError("The provider returned invalid JSON. Try again.") from None
+    return data

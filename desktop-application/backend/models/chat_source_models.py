@@ -1,4 +1,4 @@
-"""Store chat selections beside existing settings without a database migration."""
+"""Store and resolve explicitly selected worksheet IDs."""
 
 import json
 from threading import Lock
@@ -35,9 +35,12 @@ def get_saved_sources(conn, session_id: str) -> list[str] | None:
 
 def selected_tables(conn, sheet_ids: list[str]) -> list[dict[str, str]]:
     """Resolve ready sheets in the current user's database."""
+    rows = _imported_sheets(conn, sheet_ids)
+    if len(rows) != len(set(sheet_ids)):
+        raise ValueError("A selected sheet is no longer available. Review the Sources selection.")
     return [
         {"filename": filename, "sheet_name": sheet, "table_name": table}
-        for _, filename, sheet, table in _imported_sheets(conn, sheet_ids)
+        for _, filename, sheet, table in rows
     ]
 
 
@@ -60,12 +63,11 @@ def _write_sources(conn, session_id: str, sheet_ids: list[str] | None) -> None:
 
 
 def get_chat_sources(session_id: str) -> list[str] | None:
-    """Return selected sheets, or None for a chat created before source selections."""
+    """Return the saved composer selection, including unavailable sheets."""
     with get_connection() as conn:
         if not conn.execute("SELECT 1 FROM chat_sessions WHERE id = ?", [session_id]).fetchone():
             raise LookupError("Chat session not found.")
-        selected = get_saved_sources(conn, session_id)
-        return None if selected is None else [row[0] for row in _imported_sheets(conn, selected)]
+        return get_saved_sources(conn, session_id) or []
 
 
 def set_chat_sources(session_id: str, sheet_ids: list[str]) -> list[str] | None:
@@ -78,7 +80,8 @@ def set_chat_sources(session_id: str, sheet_ids: list[str]) -> list[str] | None:
 
 def store_chat_sources(conn, session_id: str, sheet_ids: list[str]) -> list[str]:
     """Validate sheet choices and write them through the caller's locked transaction."""
-    resolved = [row[0] for row in _imported_sheets(conn, sheet_ids)]
+    resolved = list(dict.fromkeys(sheet_ids))
+    selected_tables(conn, resolved)
     _write_sources(conn, session_id, resolved)
     return resolved
 

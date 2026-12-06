@@ -35,12 +35,10 @@ export default function QuickStartPage() {
 
       <DocH2>Step 2: Ask Your First Question</DocH2>
       <DocP>
-        Navigate to the Chat page. In the message input, type <DocCode>#</DocCode> to open the file
-        reference autocomplete. Select your uploaded file and sheet. Then type your question in
-        plain English, for example:
+        Open Chat, choose the relevant workbook and worksheet from Sources, and ask a question.
       </DocP>
       <DocP>
-        <DocCode>#SalesData.Sheet1 What are the top 5 products by total revenue?</DocCode>
+        <DocCode>What are the top five products by total revenue?</DocCode>
       </DocP>
       <ImagePlaceholder label="Chat — Typing a Query with File Reference" />
 

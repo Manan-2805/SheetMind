@@ -1,6 +1,6 @@
 import axios, { type AxiosResponse } from "axios";
-import type { ArtifactExport } from "@/types/Artifact";
 import type { ResultTable } from "@/types/ChatMessage";
+import type { ExportFile } from "@/types/Export";
 import type { CreateSavedQueryRequest, SavedQuery } from "@/types/SavedQuery";
 
 import { apiClient as client } from "./apiClient";
@@ -74,9 +74,9 @@ export async function runSavedQuery(
   }
 }
 
-export async function exportSavedQuery(id: string): Promise<ArtifactExport> {
+export async function exportSavedQuery(id: string): Promise<ExportFile> {
   try {
-    const res: AxiosResponse<ArtifactExport> = await client.post(`/saved-queries/${id}/export`);
+    const res: AxiosResponse<ExportFile> = await client.post(`/saved-queries/${id}/export`);
     return res.data;
   } catch (error) {
     handleError(error);

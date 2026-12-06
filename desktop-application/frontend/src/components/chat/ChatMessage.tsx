@@ -1,16 +1,15 @@
-import { ChevronLeft, ChevronRight, Hash } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { chartImageUrl } from "@/api/apiUrl";
 import { getMessageData } from "@/api/chatApi";
 import logo from "@/assets/logo.png";
-import { useFileAutocomplete } from "@/hooks/useFileAutocomplete";
 import { useToast } from "@/hooks/useToast";
 import type { ChatMessage as ChatMessageType, ResultTable } from "@/types/ChatMessage";
-import { extractReferencedFiles } from "@/utils/chatReferences";
+import type { DataSource } from "@/types/DataSource";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
 import { ExcelPreviewGrid } from "../ExcelPreviewGrid";
 import { ChatMessageActions } from "./ChatMessageActions";
-import { FileAutocomplete } from "./FileAutocomplete";
+import { ChatSourcesPicker } from "./ChatSourcesPicker";
 import { TypingIndicator } from "./TypingIndicator";
 
 interface ChatMessageProps {
@@ -22,10 +21,12 @@ interface ChatMessageProps {
   onViewChart?: () => void;
   onDownload?: () => void;
   onStar?: () => void;
+  onPin?: () => void;
   onViewSQL?: () => void;
   onVersionChange?: (delta: number) => void;
   onCopy?: () => void;
-  onEdit?: (id: string, content: string, files: string[]) => Promise<boolean>;
+  sourceFiles?: DataSource[];
+  onEdit?: (id: string, content: string, sheetIds: string[]) => Promise<boolean>;
   onDelete?: () => void;
 }
 
@@ -113,9 +114,11 @@ export function ChatMessage({
   onViewChart,
   onDownload,
   onStar,
+  onPin,
   onViewSQL,
   onVersionChange,
   onCopy,
+  sourceFiles = [],
   onEdit,
   onDelete,
 }: ChatMessageProps) {
@@ -152,15 +155,6 @@ export function ChatMessage({
   };
 
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const {
-    showAutocomplete,
-    autocompleteQuery,
-    triggerIndex,
-    files,
-    detectTrigger,
-    dismiss: dismissAutocomplete,
-  } = useFileAutocomplete();
-
   useEffect(() => {
     if (
       message.role === "assistant" &&
@@ -184,18 +178,14 @@ export function ChatMessage({
   }, [message, localData, isLoadingData, fetchAttempted]);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [editSources, setEditSources] = useState(message.source_sheet_ids ?? []);
   const [editContent, setEditContent] = useState(message.content);
   useEffect(() => {
     if (isEditing) editTextareaRef.current?.focus();
   }, [isEditing]);
 
-  const referencedFiles = useMemo(
-    () => extractReferencedFiles(editContent, files),
-    [editContent, files]
-  );
-
   const handleSaveEdit = async () => {
-    if (editContent.trim() && (await onEdit?.(message.id, editContent, referencedFiles))) {
+    if (editContent.trim() && (await onEdit?.(message.id, editContent, editSources))) {
       setIsEditing(false);
     }
   };
@@ -203,21 +193,7 @@ export function ChatMessage({
   const handleCancelEdit = () => {
     setEditContent(message.content);
     setIsEditing(false);
-    dismissAutocomplete();
-  };
-
-  const handleAutocompleteSelect = (insertValue: string) => {
-    const pos = editTextareaRef.current?.selectionStart ?? editContent.length;
-    const before = editContent.slice(0, triggerIndex);
-    const after = editContent.slice(pos);
-    const newVal = `${before}#${insertValue} ${after}`;
-    setEditContent(newVal);
-    dismissAutocomplete();
-    setTimeout(() => {
-      editTextareaRef.current?.focus();
-      const newPos = before.length + insertValue.length + 2;
-      editTextareaRef.current?.setSelectionRange(newPos, newPos);
-    }, 0);
+    setEditSources(message.source_sheet_ids ?? []);
   };
 
   const handleCopyTable = () => {
@@ -250,24 +226,11 @@ export function ChatMessage({
       <div className="flex flex-col items-end py-2">
         {isEditing ? (
           <div className="w-full max-w-[80%] flex flex-col gap-2 relative">
-            {showAutocomplete && (
-              <FileAutocomplete
-                files={files}
-                triggerIndex={triggerIndex}
-                query={autocompleteQuery}
-                onSelect={handleAutocompleteSelect}
-                onDismiss={dismissAutocomplete}
-                anchorRef={editTextareaRef}
-              />
-            )}
             <div className="relative">
               <textarea
                 ref={editTextareaRef}
                 value={editContent}
-                onChange={(e) => {
-                  setEditContent(e.target.value);
-                  detectTrigger(e.target.value, e.target.selectionStart ?? 0);
-                }}
+                onChange={(e) => setEditContent(e.target.value)}
                 className="w-full rounded-xl px-4 py-3 text-body outline-none border focus:ring-2 focus:ring-[var(--color-accent)] focus:ring-offset-1 focus:ring-offset-[var(--color-bg-base)] transition-all resize-none scrollbar-thin"
                 style={{
                   backgroundColor: "var(--color-bg-elevated)",
@@ -276,37 +239,17 @@ export function ChatMessage({
                   minHeight: "120px",
                 }}
                 onKeyDown={(e) => {
-                  if (
-                    showAutocomplete &&
-                    ["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)
-                  ) {
-                    return;
-                  }
                   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) handleSaveEdit();
                   if (e.key === "Escape") handleCancelEdit();
                 }}
               />
-              <button
-                type="button"
-                onClick={() => {
-                  const ta = editTextareaRef.current;
-                  if (!ta) return;
-                  const pos = ta.selectionStart ?? editContent.length;
-                  const next = `${editContent.slice(0, pos)}#${editContent.slice(pos)}`;
-                  setEditContent(next);
-                  detectTrigger(next, pos + 1);
-                  setTimeout(() => {
-                    ta.setSelectionRange(pos + 1, pos + 1);
-                    ta.focus();
-                  }, 0);
-                }}
-                className="absolute right-3 bottom-3 p-1.5 rounded-md hover:bg-[var(--color-bg-hover)] transition-colors"
-                style={{ color: "var(--color-text-tertiary)" }}
-                title="Reference a file"
-              >
-                <Hash size={14} />
-              </button>
             </div>
+            <ChatSourcesPicker
+              files={sourceFiles}
+              selected={editSources}
+              disabled={false}
+              onApply={async (ids) => setEditSources(ids)}
+            />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -468,7 +411,10 @@ export function ChatMessage({
           <div className="mt-4 flex flex-col gap-2">
             <div
               className="border rounded-xl overflow-hidden relative"
-              style={{ borderColor: "var(--color-border-default)", height: "300px" }}
+              style={{
+                borderColor: "var(--color-border-default)",
+                height: Math.min(300, 50 + 42 * (result?.rows.length ?? 0)),
+              }}
             >
               {isLoadingData && (
                 <div className="absolute inset-0 material-scrim z-10 flex items-center justify-center">
@@ -540,6 +486,14 @@ export function ChatMessage({
             Retry
           </button>
         )}
+        {onPin &&
+          message.sql_generated &&
+          !message.is_error &&
+          (message.result_data || localData) && (
+            <button type="button" className="desktop-list-action self-start" onClick={onPin}>
+              Pin to dashboard
+            </button>
+          )}
         <ChatMessageActions
           message={message}
           onRegenerate={onRegenerate}

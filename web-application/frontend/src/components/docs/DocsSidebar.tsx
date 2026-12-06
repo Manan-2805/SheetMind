@@ -23,7 +23,6 @@ const sections: SidebarSection[] = [
     title: 'Chat Page',
     items: [
       { label: 'Overview', path: '/docs/chat' },
-      { label: 'Using # File References', path: '/docs/chat/file-references' },
       { label: 'Working with Results', path: '/docs/chat/result-tables' },
       { label: 'Exporting Data', path: '/docs/chat/exporting' },
       { label: 'Saving Queries', path: '/docs/chat/saving-queries' },
@@ -51,13 +50,7 @@ const sections: SidebarSection[] = [
   },
   {
     title: 'Dashboards',
-    items: [
-      { label: 'Overview', path: '/docs/dashboards' },
-      { label: 'Creating a Dashboard', path: '/docs/dashboards/creating' },
-      { label: 'Layout Picker', path: '/docs/dashboards/layout-picker' },
-      { label: 'Binding Saved Queries', path: '/docs/dashboards/binding-queries' },
-      { label: 'Exporting as PNG', path: '/docs/dashboards/exporting' },
-    ],
+    items: [{ label: 'Overview', path: '/docs/dashboards' }],
   },
   {
     title: 'Saved Queries',
@@ -67,11 +60,8 @@ const sections: SidebarSection[] = [
     ],
   },
   {
-    title: 'Artifacts',
-    items: [
-      { label: 'Overview', path: '/docs/artifacts' },
-      { label: 'Chart Exports', path: '/docs/artifacts/charts' },
-    ],
+    title: 'Exports',
+    items: [{ label: 'Overview', path: '/docs/exports' }],
   },
   {
     title: 'Settings',

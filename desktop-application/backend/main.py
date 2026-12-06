@@ -17,15 +17,15 @@ from starlette.types import Receive, Scope, Send
 
 from dependencies import current_username
 from models.chat_models import datasource_status_payload, register_ws_client, unregister_ws_client
-from routers.artifacts_router import router as artifacts_router
 from routers.auth_router import router as auth_router
 from routers.chat_router import router as chat_router
 from routers.dashboard_router import router as dashboard_router
 from routers.data_sources_router import router as data_sources_router
 from routers.excel_editor_router import router as excel_editor_router
+from routers.exports_router import router as exports_router
 from routers.saved_queries_router import router as saved_queries_router
 from routers.settings_router import router as settings_router
-from services.background_tasks import queue_worker, resume_pending_tasks
+from services.background_tasks import ImportQueue, queue_worker, resume_pending_tasks
 from services.excel_editor_service import recover_pending_workbook_saves
 from services.llm_client import ProviderRequestError, llm_clients
 from services.logging_service import exception_location, get_logger
@@ -68,7 +68,7 @@ class LocalCORSMiddleware(CORSMiddleware):
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(application: FastAPI):
     """Execute the lifespan operation."""
     logger = get_logger()
     logger.info("Application starting up...")
@@ -77,8 +77,10 @@ async def lifespan(_app: FastAPI):
 
     await asyncio.to_thread(prune_debug_prompts)
     await asyncio.to_thread(recover_pending_workbook_saves)
-    await resume_pending_tasks()
-    worker_task = asyncio.create_task(queue_worker())
+    imports = ImportQueue()
+    application.state.import_queue = imports
+    await resume_pending_tasks(imports)
+    worker_task = asyncio.create_task(queue_worker(imports))
 
     try:
         yield
@@ -175,7 +177,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(dashboard_router, prefix="/api")
 app.include_router(data_sources_router, prefix="/api")
-app.include_router(artifacts_router, prefix="/api")
+app.include_router(exports_router, prefix="/api")
 app.include_router(saved_queries_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
 app.include_router(excel_editor_router, prefix="/api")

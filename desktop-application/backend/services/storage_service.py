@@ -113,9 +113,9 @@ def remove_chat_charts(chart_urls: list[str]) -> None:
             path.unlink(missing_ok=True)
 
 
-def get_backups_dir(username: str | None = None) -> Path:
-    """Per-user backups: ~/.sheetmind/users/{username}/backups"""
-    path = get_user_dir(username) / "backups"
+def get_versions_dir(username: str | None = None) -> Path:
+    """Return the current profile's immutable source versions directory."""
+    path = get_user_dir(username) / "versions"
     path.mkdir(parents=True, exist_ok=True)
     return path
 

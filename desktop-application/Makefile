@@ -7,6 +7,8 @@ POWERSHELL ?= powershell.exe
 VERSION ?= 0.1.0
 API_PORT ?= 8000
 PREVIEW_PORT ?= 4173
+DATASET_SIZE ?= small
+DATASET_SEED ?= 20251206
 PREVIEW_BUILD ?= --build
 COMPOSE ?= docker compose
 PREVIEW = $(COMPOSE) -p sheetmind-desktop-preview -f compose.preview.yml
@@ -38,7 +40,7 @@ help:
 		'  preview-logs / preview-stop Follow or stop the preview' \
 		'  ui / electron             Start Vite or Electron separately' \
 		'  test                      Run the backend test suite' \
-		'  test-data                 Generate Excel workbooks and a manual test guide' \
+		'  test-data                 Generate seeded Excel and CSV test data' \
 		'  lint / format-check / typecheck / check' \
 		'  pylint / doctor           Run additional backend or React diagnostics' \
 		'  build                     Build the frontend into frontend/dist' \
@@ -83,7 +85,7 @@ test:
 	cd backend && $(UV) run --locked --no-sync python -B -m unittest discover -s tests -v
 
 test-data:
-	cd backend && $(UV) run --locked python -B scripts/generate_test_data.py
+	cd backend && $(UV) run --locked --no-sync python -B scripts/generate_test_data.py --size "$(DATASET_SIZE)" --seed "$(DATASET_SEED)"
 
 lint:
 	cd backend && $(UV) run --locked --no-sync ruff check .

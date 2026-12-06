@@ -99,3 +99,12 @@
 - Set desktop build defaults to the pre-1.0 version `0.1.0` and support manual packaging on isolated one-job runners. Add a Linux runner launcher that dispatches a trusted `main` build.
 - Install runner image prerequisites noninteractively so the Docker build completes without a time-zone prompt.
 - Build versions only on manual runs from `main`. Smoke-test the installed Windows and Linux apps, export the two checked Docker previews, and keep the latest workflow-managed release after explicit publication. Use hosted runners for packaging.
+
+## SheetMind workflow restructuring
+
+- Replaced source mentions with explicit worksheet selection on each chat turn. Scoped regeneration, saved queries, result paging, and exports to the stored selection.
+- Added eight-turn chat windows, a viewport question rail, and persisted context usage from completed responses.
+- Added immutable upload and workbook versions, consistent draft publication and restoration, and CSV conversion and download formats.
+- Changed settings to save individual preferences as they change and kept dedicated save actions for credentials and instructions.
+- Replaced generic starters with bounded, source-aware analytical suggestions. Removed dashboard templates and the AI layout workflow in favor of pinning and refreshing validated results.
+- Replaced Artifacts with Exports, added file status and bulk deletion, and rewrote the documentation and synthetic testing workflow.

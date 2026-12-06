@@ -1,322 +1,347 @@
-"""Generate related, synthetic Excel workbooks for manual SheetMind testing."""
+"""Generate seeded, linked retail workbooks and independent reference outcomes."""
 
-from collections import defaultdict
+import argparse
+import csv
+import json
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from random import Random
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
 
-OUTPUT_DIR = Path(__file__).resolve().parents[2] / "test-data"
-
-CUSTOMERS = [
-    ("C01", "Alder Books", "North", "Retail"),
-    ("C02", "Birch Studio", "South", "Business"),
-    ("C03", "Cedar Cafe", "North", "Business"),
-    ("C04", "Dune Market", "East", "Retail"),
-    ("C05", "Elm Works", "West", "Business"),
-    ("C06", "Fern Supply", "West", "Retail"),
-]
-PRODUCTS = [
-    ("P01", "Notebook", "Stationery", 10),
-    ("P02", "Pen Pack", "Stationery", 6),
-    ("P03", "Desk Lamp", "Lighting", 35),
-    ("P04", "Floor Lamp", "Lighting", 60),
-    ("P05", "Travel Mug", "Kitchen", 14),
-    ("P06", "Glass Bottle", "Kitchen", 18),
-]
-ORDERS = [
-    ("O01", "C01", date(2026, 1, 4), "Shipped"),
-    ("O02", "C02", date(2026, 1, 9), "Shipped"),
-    ("O03", "C03", date(2026, 1, 20), "Shipped"),
-    ("O04", "C04", date(2026, 2, 2), "Shipped"),
-    ("O05", "C01", date(2026, 2, 13), "Shipped"),
-    ("O06", "C05", date(2026, 2, 15), "Cancelled"),
-    ("O07", "C06", date(2026, 3, 3), "Shipped"),
-    ("O08", "C02", date(2026, 3, 17), "Pending"),
-]
-ORDER_LINES = [
-    ("O01", "P01", 4),
-    ("O01", "P02", 2),
-    ("O02", "P03", 2),
-    ("O02", "P05", 3),
-    ("O03", "P02", 5),
-    ("O03", "P06", 3),
-    ("O04", "P04", 1),
-    ("O04", "P01", 6),
-    ("O05", "P03", 1),
-    ("O05", "P05", 2),
-    ("O06", "P04", 2),
-    ("O07", "P06", 5),
-    ("O07", "P01", 1),
-    ("O08", "P02", 10),
-]
-RETURNS = [
-    ("R01", "O01", "P01", date(2026, 1, 8), 1, 10, "Damaged"),
-    ("R02", "O03", "P06", date(2026, 1, 25), 1, 18, "Changed mind"),
-    ("R03", "O04", "P04", date(2026, 2, 11), 1, 60, "Defective"),
-    ("R04", "O07", "P06", date(2026, 3, 5), 2, 36, "Damaged"),
-]
-WAREHOUSES = [("W01", "North"), ("W02", "South"), ("W03", "East"), ("W04", "West")]
+SIZES = {
+    "small": (35, 24, 240, 8, 4, 24, 50),
+    "medium": (600, 240, 8000, 45, 12, 800, 3500),
+    "large": (5000, 1000, 50000, 200, 25, 5000, 50000),
+}
+OUTPUT = Path(__file__).resolve().parents[2] / "test-data" / "generated"
+CATEGORIES = ("Lighting", "Office", "Kitchen", "Garden", "Travel")
+REGIONS = ("North", "South", "East", "West", "Central")
+START = date(2023, 1, 1)
+END = date(2025, 12, 31)
 
 
-def save_workbook(name, sheets):
-    """Write distinctly named sheets with filters, frozen headers, and basic styling."""
-    workbook = Workbook()
-    workbook.remove(workbook.active)
-    for title, columns, rows in sheets:
-        sheet = workbook.create_sheet(title)
+def _cents(value: int) -> str:
+    return f"{value // 100}.{value % 100:02}"
+
+
+def _workbook(path: Path, sheets: dict) -> None:
+    workbook = Workbook(write_only=True)
+    for name, (columns, rows) in sheets.items():
+        sheet = workbook.create_sheet(name)
         sheet.append(columns)
         for row in rows:
             sheet.append(row)
-        sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = sheet.dimensions
-        for cell in sheet[1]:
-            cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="1C4E63")
-        for index, column in enumerate(columns, start=1):
-            sheet.column_dimensions[get_column_letter(index)].width = max(17, len(column) + 4)
-    path = OUTPUT_DIR / f"{name}.xlsx"
     workbook.save(path)
-    return path
 
 
-def generate() -> None:
-    """Generate six workbooks plus a guide with independently calculated expectations."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    prices = {product_id: unit_price for product_id, _, _, unit_price in PRODUCTS}
-    inventory = [
+def _csv(path: Path, columns: tuple, rows: list) -> None:
+    with path.open("w", encoding="utf-8", newline="") as target:
+        writer = csv.writer(target)
+        writer.writerow(columns)
+        writer.writerows(rows)
+
+
+def generate(output: Path, size: str, seed: int) -> dict:
+    """Write source files and return reproducible results computed from source records."""
+    output.mkdir(parents=True, exist_ok=True)
+    random = Random(seed)
+    (
+        customer_count,
+        product_count,
+        order_count,
+        supplier_count,
+        warehouse_count,
+        return_count,
+        stock_count,
+    ) = SIZES[size]
+    customers = [
         (
-            date(2026, 1, 1) + timedelta(days=day),
-            warehouse_id,
-            product_id,
-            (day + warehouse_index * 3 + product_index * 5) % 41,
+            f"C{i:05}",
+            f"{('Søren', '吉田', 'Renée', 'Muñoz')[i % 4]} {i}",
+            REGIONS[i % len(REGIONS)],
+            f"{i % 999:05}",
+            "" if i % 31 == 0 else ("Wholesale" if i % 6 == 0 else "Retail"),
         )
-        for day in range(30)
-        for warehouse_index, (warehouse_id, _) in enumerate(WAREHOUSES)
-        for product_index, (product_id, *_) in enumerate(PRODUCTS)
+        for i in range(customer_count)
     ]
-    files = [
-        save_workbook(
-            "Customers",
-            [("Customers", ("customer_id", "customer_name", "region", "segment"), CUSTOMERS)],
-        ),
-        save_workbook(
-            "Products",
-            [
-                ("Products", ("product_id", "product_name", "category", "unit_price"), PRODUCTS),
-                (
-                    "Categories",
-                    ("category", "department"),
-                    [
-                        ("Stationery", "Office"),
-                        ("Lighting", "Home"),
-                        ("Kitchen", "Home"),
-                    ],
-                ),
-            ],
-        ),
-        save_workbook(
-            "Orders", [("Orders", ("order_id", "customer_id", "order_date", "status"), ORDERS)]
-        ),
-        save_workbook(
-            "OrderLines",
-            [
-                (
-                    "OrderLines",
-                    ("order_id", "product_id", "quantity", "unit_price"),
-                    [
-                        (order, product, quantity, prices[product])
-                        for order, product, quantity in ORDER_LINES
-                    ],
-                )
-            ],
-        ),
-        save_workbook(
-            "Returns",
-            [
-                (
-                    "Returns",
-                    (
-                        "return_id",
-                        "order_id",
-                        "product_id",
-                        "return_date",
-                        "quantity",
-                        "refund_amount",
-                        "reason",
-                    ),
-                    RETURNS,
-                )
-            ],
-        ),
-        save_workbook(
-            "Inventory",
-            [
-                (
-                    "Inventory",
-                    ("snapshot_date", "warehouse_id", "product_id", "on_hand"),
-                    inventory,
-                ),
-                ("Warehouses", ("warehouse_id", "warehouse_region"), WAREHOUSES),
-            ],
-        ),
+    suppliers = [
+        (f"S{i:04}", f"Supplier {i:03}", REGIONS[i % len(REGIONS)], 3 + i % 11)
+        for i in range(supplier_count)
     ]
-    write_guide(inventory)
-    archive = OUTPUT_DIR / "SheetMind-test-data.zip"
-    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
-        for path in [*files, OUTPUT_DIR / "TEST_GUIDE.md"]:
-            bundle.write(path, path.name)
+    warehouses = [
+        (f"W{i:03}", f"Warehouse {i:02}", None if i % 19 == 0 else REGIONS[i % len(REGIONS)])
+        for i in range(warehouse_count)
+    ]
+    products = []
+    for i in range(product_count):
+        retail_cents = random.randint(450, 85000)
+        cost = retail_cents * random.randint(35, 92) // 100
+        products.append(
+            (
+                f"P{i:05}",
+                f"{i:07}",
+                f"{CATEGORIES[i % 5]} model {i}",
+                CATEGORIES[i % 5],
+                suppliers[i % supplier_count][0],
+                retail_cents,
+                cost,
+            )
+        )
 
-
-def write_guide(inventory) -> None:
-    """Describe join keys, expected answers, and workflows for manual verification."""
-    shipped = {
-        order: (customer, ordered)
-        for order, customer, ordered, status in ORDERS
-        if status == "Shipped"
-    }
-    regions = {customer: region for customer, _, region, _ in CUSTOMERS}
-    prices = {product: price for product, _, _, price in PRODUCTS}
-    regional_sales = defaultdict(int)
-    monthly_sales = defaultdict(int)
-    for order, product, quantity in ORDER_LINES:
-        if order in shipped:
-            customer, ordered = shipped[order]
-            regional_sales[regions[customer]] += quantity * prices[product]
-            monthly_sales[ordered.month] += quantity * prices[product]
-    gross = sum(monthly_sales.values())
-    refunds = sum(row[5] for row in RETURNS)
-    low_stock = sum(
-        snapshot == date(2026, 1, 30) and stock < 10 for snapshot, _, _, stock in inventory
+    orders = []
+    items = []
+    payments = []
+    shipments = []
+    lines_by_order = {}
+    expected_invoice = {}
+    months = defaultdict(int)
+    gross_by_product = defaultdict(int)
+    costs_by_product = defaultdict(int)
+    calendar = [(START + timedelta(days=day)) for day in range((END - START).days + 1)]
+    order_dates = random.choices(
+        calendar, weights=[2 if day.month in (11, 12) else 1 for day in calendar], k=order_count
     )
-    guide = f"""# SheetMind manual test scripts
+    for i, ordered in enumerate(sorted(order_dates)):
+        order_id = f"O{i:07}"
+        customer = customers[int(random.betavariate(1.2, 3.2) * customer_count)]
+        warehouse = warehouses[i % warehouse_count][0]
+        status = "Cancelled" if i % 23 == 0 else "Pending" if i % 37 == 0 else "Shipped"
+        orders.append((order_id, customer[0], ordered, status, warehouse))
+        lines_by_order[order_id] = []
+        invoice = 0
+        for line in range(1 + i % 5):
+            product = products[int(random.betavariate(1.1, 2.7) * product_count)]
+            units = random.randint(1, 4) if customer[-1] != "Wholesale" else random.randint(3, 10)
+            price = product[5]
+            gross = price * units
+            discount = gross * random.choice((0, 0, 5, 10, 15, 25)) // 100
+            net = gross - discount
+            tax = (net * 8 + 50) // 100
+            item_id = f"I{i:07}-{line}"
+            items.append(
+                (
+                    item_id,
+                    order_id,
+                    product[0],
+                    units,
+                    _cents(price),
+                    _cents(discount),
+                    _cents(tax),
+                    _cents(net),
+                )
+            )
+            lines_by_order[order_id].append((item_id, product[0], units, net))
+            invoice += net + tax
+            if status == "Shipped":
+                months[ordered.strftime("%Y-%m")] += net
+                gross_by_product[product[0]] += net
+                costs_by_product[product[0]] += product[6] * units
+        if status == "Shipped":
+            expected_invoice[order_id] = invoice
+            paid = invoice + (83 if i % 89 == 0 else 0)
+            splits = [paid // 2, paid - paid // 2] if i % 13 == 0 else [paid]
+            for index, amount in enumerate(splits):
+                payments.append(
+                    (
+                        f"PY{i:07}-{index}",
+                        order_id,
+                        ordered,
+                        ("card", "credit")[index],
+                        _cents(amount),
+                    )
+                )
+            mailed = ordered + timedelta(days=1)
+            promised = mailed + timedelta(days=5)
+            for index in range(2 if i % 11 == 0 and len(lines_by_order[order_id]) > 1 else 1):
+                delivered = mailed + timedelta(days=12 if i % 17 == 0 else random.randint(2, 5))
+                shipments.append(
+                    (f"SH{i:07}-{index}", order_id, warehouse, mailed, promised, delivered)
+                )
 
-Generate this guide and the six synthetic workbooks with `make desktop-test-data`.
-Create a disposable local profile and upload all six .xlsx files from this folder.
-Wait for import to finish. All prices use USD.
+    returns = []
+    refund_counts = Counter()
+    shipped = [order for order in orders if order[3] == "Shipped"]
+    winter = [order for order in shipped if date(2025, 11, 1) <= order[2] <= date(2025, 11, 30)]
+    spike = random.sample(winter, min(len(winter), return_count // 3))
+    excluded = {order[0] for order in spike}
+    cohorts = spike + random.sample(
+        [order for order in shipped if order[0] not in excluded], return_count - len(spike)
+    )
+    for index, (order_id, _, ordered, *_rest) in enumerate(cohorts):
+        item, product, units, net = random.choice(lines_by_order[order_id])
+        count = random.randint(1, units)
+        refunded = net * count // units
+        return_date = ordered + timedelta(days=random.randint(4, 23))
+        values = (
+            f"R{index:06}",
+            item,
+            order_id,
+            product,
+            return_date,
+            count,
+            _cents(refunded),
+            ("Damaged, transit", "Wrong item", 'Size "as listed"', "Changed mind\nUnopened")[
+                index % 4
+            ],
+        )
+        returns.append(values)
+        months[ordered.strftime("%Y-%m")] -= refunded
+        refund_counts[return_date.strftime("%Y-%m")] += refunded
+    returns.append(returns[0])
 
-Run the same prompts twice, once with your local Ollama model and once with your
-OpenAI-compatible provider. Use **Test connection** in Settings before each run.
-Keep provider credentials in Settings. Start a fresh chat for each numbered prompt
-and select the sheets named in that prompt through **Sources**.
+    vendor_deliveries = []
+    inventory = []
+    for i in range(stock_count):
+        position = i % (warehouse_count * product_count)
+        warehouse = warehouses[position % warehouse_count][0]
+        product = products[(position // warehouse_count) % product_count][0]
+        snapshot = date(2025, 10, 1) + timedelta(days=i // (warehouse_count * product_count) * 14)
+        quantity = (i * 17 + random.randrange(29)) % 240
+        if i % 101 == 0:
+            quantity = -3
+        reorder = 10 + i % 25
+        inventory.append((f"INV{i:07}", warehouse, product, snapshot, quantity, reorder))
+    for i, supplier in enumerate(suppliers):
+        promised = date(2025, 7, 1) + timedelta(days=i % 25)
+        vendor_deliveries.append((supplier[0], promised, promised + timedelta(days=i % 9 - 3)))
+    customers_with_no_order = len({row[0] for row in customers} - {row[1] for row in orders})
+    lookup_error = ("O-UNLINKED", "C-MISSING", date(2025, 12, 31), "Pending", warehouses[0][0])
+    orders.append(lookup_error)
 
-Record the provider, model, case ID, elapsed time, and outcome. If an answer is wrong
-but the request completes and the results render, record a **model mismatch**.
-Record an **app failure** for missing controls, silent errors, duplicate messages,
-incorrect save/restore behavior, or edits that differ from the preview you accepted.
+    frames = {
+        "Customers": (
+            ("customer_id", "customer_name", "region", "postal_code", "segment"),
+            customers,
+        ),
+        "Products": (
+            (
+                "product_id",
+                "sku",
+                "product_name",
+                "category",
+                "supplier_id",
+                "unit_price",
+                "unit_cost",
+            ),
+            [(*row[:5], row[5] / 100, row[6] / 100) for row in products],
+        ),
+        "Orders": (("order_id", "customer_id", "order_date", "status", "warehouse_id"), orders),
+        "OrderItems": (
+            (
+                "order_item_id",
+                "order_id",
+                "product_id",
+                "quantity",
+                "unit_price",
+                "discount",
+                "tax",
+                "net_revenue",
+            ),
+            items,
+        ),
+        "Returns": (
+            (
+                "return_id",
+                "order_item_id",
+                "order_id",
+                "product_id",
+                "return_date",
+                "quantity",
+                "refund_amount",
+                "reason",
+            ),
+            returns,
+        ),
+        "Suppliers": (("supplier_id", "supplier_name", "region", "lead_days"), suppliers),
+        "SupplierDeliveries": (
+            ("supplier_id", "promised_date", "delivered_date"),
+            vendor_deliveries,
+        ),
+        "Warehouses": (("warehouse_id", "warehouse_name", "warehouse_region"), warehouses),
+        "InventorySnapshots": (
+            (
+                "snapshot_id",
+                "warehouse_id",
+                "product_id",
+                "snapshot_date",
+                "on_hand",
+                "reorder_point",
+            ),
+            inventory,
+        ),
+        "Payments": (("payment_id", "order_id", "paid_date", "method", "amount"), payments),
+        "Shipments": (
+            (
+                "shipment_id",
+                "order_id",
+                "warehouse_id",
+                "shipped_at",
+                "promised_date",
+                "delivered_date",
+            ),
+            shipments,
+        ),
+    }
+    for file, names in {
+        "Sales.xlsx": ("Customers", "Orders"),
+        "Catalog.xlsx": ("Products", "Suppliers", "SupplierDeliveries"),
+        "Inventory.xlsx": ("Warehouses", "InventorySnapshots"),
+    }.items():
+        _workbook(output / file, {name: frames[name] for name in names})
+    for name in ("OrderItems", "Returns", "Payments", "Shipments"):
+        _csv(output / f"{name}.csv", *frames[name])
 
-| Workbook | Sheets and row counts |
-| --- | --- |
-| Customers | Customers {len(CUSTOMERS)} |
-| Products | Products {len(PRODUCTS)}, Categories 3 |
-| Orders | Orders {len(ORDERS)} |
-| OrderLines | OrderLines {len(ORDER_LINES)} |
-| Returns | Returns {len(RETURNS)} |
-| Inventory | Inventory {len(inventory)}, Warehouses 4 |
-
-Join Orders to Customers on customer_id and OrderLines to Orders on order_id.
-Join Products to OrderLines, Inventory, and Returns on product_id.
-Join Returns to OrderLines on both order_id and product_id.
-Join Inventory to Warehouses on warehouse_id.
-
-## Easy
-
-- **E1 — Orders:** “Count orders by status.” Expect Shipped 6, Cancelled 1, Pending 1.
-- **E2 — Customers:** “List customers in the North region by customer_id, with customer name
-  and segment.” Expect C01 Alder Books (Retail), C03 Cedar Cafe (Business).
-- **E3 — Products:** “What is the unit_price for P03?” Expect 35.
-- **E4 — Inventory:** “Count inventory snapshots with on_hand below 10 on January 30, 2026.”
-  Expect {low_stock}.
-
-## Medium
-
-- **M1 — Orders + OrderLines:** “Join order lines to orders on order_id. Sum quantity times
-  unit_price for shipped orders only.” Expect ${gross}.
-- **M2 — Returns:** “Show total refund_amount for each reason, highest refund total first.”
-  Expect Defective 60, Damaged 46, Changed mind 18.
-- **M3 — Products + Categories:** “Join Products and Categories by category. Count products
-  in each department.” Expect Home 4, Office 2.
-- **M4 — Inventory + Warehouses:** “Show the warehouse region and stock on hand for product
-  P01 at W01 on January 1 and January 30, 2026. Sort by snapshot date.”
-  Expect North 0 and North 29.
-
-## Hard
-
-- **H1 — Orders + OrderLines + Customers:** “Show shipped revenue by customer region.
-  Use order-line quantity times unit_price.” Expect
-  {", ".join(f"{region} ${sales}" for region, sales in sorted(regional_sales.items()))}.
-- **H2 — Orders + OrderLines:** “Show a monthly bar chart of shipped revenue for January
-  through March 2026. Use the order date and line prices.”
-  Expect Jan ${monthly_sales[1]}, Feb ${monthly_sales[2]}, Mar ${monthly_sales[3]}.
-- **H3 — Orders + OrderLines + Returns:** “Show gross shipped sales, total refunds, and net
-  sales in one row. Aggregate refunds separately before subtracting.”
-  Expect ${gross} gross, ${refunds} refunded, ${gross - refunds} net.
-- **H4 — Customers + Orders:** “List customers who never placed a shipped order.
-  Include customers with no orders or only cancelled or pending orders.”
-  Expect C05 Elm Works only.
-
-## Advanced
-
-- **A1 — Products + Orders + OrderLines + Returns:** “For each product with a return, show
-  the product name, shipped units, returned units, and the percentage of shipped units returned.
-  Aggregate the shipped and returned units separately by product before joining.
-  Sort highest percentage first.” Expect Floor Lamp 1/1 (100%), Glass Bottle 3/8 (37.5%),
-  Notebook 1/11 (about 9.09%).
-- **A2 — Inventory:** “Show every inventory snapshot. Sort by snapshot_date, warehouse_id,
-  and product_id in ascending order.” Expect {len(inventory)} rows. Set Result Row Limit to
-  at least {len(inventory)}, page through the table, and export it. Check the first and last
-  data rows are visible and the export contains {len(inventory)} data rows.
-- **A3 — Customers + Orders:** “For each region, show the number of distinct shipped orders
-  and each region's percentage of all shipped orders. Sort by shipped count descending,
-  then by region.” Expect North 3 (50%), East 1, South 1, West 1 (about 16.67% each).
-- **A4 — Sources and follow-up:** Select only Orders. Ask “Count shipped orders.”
-  Then ask “Now show total refunds.” Confirm the source list still shows only Orders and
-  that the app does not silently use Returns. Add the Returns sheet and repeat. Expect ${refunds}.
-
-## Excel Editor scripts
-
-Use the named worksheet, preview the edit, and inspect the diff. First **Reject** the
-proposal and reopen the workbook to check that the original is intact. Run the prompt
-again, **Accept**, and verify the applied cells in **Download copy**. Open **History** and
-restore the pre-edit revision before moving on. The other worksheets and header styles
-should survive each edit.
-
-| Case | Workbook and sheet | Prompt to paste | What to inspect |
-| --- | --- | --- | --- |
-| X1 | Customers → Customers | Set the segment of customer C01 to Business. Keep every other cell unchanged. | D2 changes from Retail to Business. |
-| X2 | Products → Products | Add 2 to the unit_price of all products, then put a formula in D8 that sums the updated prices in D2 through D7. | D2:D7 become 12, 8, 37, 62, 16, 20. D8 is a real Excel formula, `=SUM(D2:D7)`. Excel calculates 155. |
-| X3 | Orders → Orders | Change status to Shipped only for order O08. | D9 changes from Pending to Shipped. |
-| X4 | OrderLines → OrderLines | Add a column named line_total. Set each row to quantity multiplied by unit_price. | Column E contains calculated values. E2 is 40, E3 is 12, and E15 is 60. |
-| X5 | Returns → Returns | Delete only the row whose return_id is R02. | Exactly one row disappears. R01, R03, and R04 remain in order. |
-| X6 | Inventory → Inventory | Increase on_hand by 1 only for warehouse_id W01 and product_id P01. Keep all other rows unchanged. | The 30 matching stock rows each rise by one, including D2 from 0 to 1. |
-| X7 | Products → Categories | Append a row with category Accessories and department Office. | A5 is Accessories and B5 is Office. The Products worksheet stays unchanged. |
-| X8 | Inventory → Warehouses | Set warehouse_region to Central only for W03. | B4 changes from East to Central. The 720 inventory records stay unchanged. |
-
-**Editor recovery:** On Products, submit “Put a formula in D8.” Expect a clarification
-question and no approval buttons. Then send X2. Try previewing with an unsaved manual
-edit and verify that the app asks you to save first. Restore the workbook before repeating
-the same cases on the other provider.
-
-## Workflow checks
-
-- Run E1 followed by a multi-sheet question. Stop an in-flight request and verify the
-  composer recovers. In the disposable profile, temporarily select an invalid model,
-  send a question, restore the valid model, and retry the failed turn. Expect one saved question.
-- Save H2 and use it in a dashboard widget. Check that the chart and table show the
-  same months. Check that an export is available in Artifacts.
-- Start a second local profile and verify that it sees none of the first profile's
-  workbooks or chats. Switch back and check that they are still present.
-- With Ollama running locally, disconnect internet access and open a workbook, review
-  a saved result, and run X1. Use a separate online run to check the compatible provider.
-- In the disposable profile, open a file or history deletion dialog. Check that Cancel
-  has focus. Press Enter on Cancel, then repeat with Escape. Verify the data survives.
-  Finally confirm a single deletion and check that only the named item disappears.
-"""
-    (OUTPUT_DIR / "TEST_GUIDE.md").write_text(guide, encoding="utf-8")
+    payment_totals = defaultdict(int)
+    for _, order_id, _, _, amount in payments:
+        payment_totals[order_id] += int(amount.replace(".", ""))
+    latest_stock = {
+        (warehouse, product): (on_hand, reorder)
+        for _, warehouse, product, _, on_hand, reorder in inventory
+    }
+    stock_risk = [
+        [warehouse, product, on_hand, reorder]
+        for (warehouse, product), (on_hand, reorder) in sorted(latest_stock.items())
+        if 0 <= on_hand < reorder
+    ]
+    results = {
+        "tier": size,
+        "seed": seed,
+        "counts": {name: len(values[1]) for name, values in frames.items()},
+        "shipped_orders": len(shipped),
+        "shipped_net_revenue_after_refunds_cents": sum(months.values()),
+        "shipped_net_revenue_by_order_month_cents": dict(sorted(months.items())),
+        "refunds_by_return_month_cents": dict(sorted(refund_counts.items())),
+        "duplicate_returns": len(returns) - len({row[0] for row in returns}),
+        "payment_mismatch_orders": sorted(
+            key for key, expected in expected_invoice.items() if payment_totals[key] != expected
+        ),
+        "products_by_revenue": [
+            key
+            for key, _ in sorted(gross_by_product.items(), key=lambda item: (-item[1], item[0]))[
+                :10
+            ]
+        ],
+        "product_profit_cents": {
+            key: gross - costs_by_product[key] for key, gross in sorted(gross_by_product.items())
+        },
+        "customers_without_orders": customers_with_no_order,
+        "orders_with_unknown_customer": [lookup_error[0]],
+        "latest_stock_below_reorder": stock_risk,
+        "negative_inventory_snapshots": sum(item[4] < 0 for item in inventory),
+        "blank_warehouse_regions": sum(row[2] is None for row in warehouses),
+    }
+    (output / "expected.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    return results
 
 
 if __name__ == "__main__":
-    generate()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--size", choices=SIZES, default="small")
+    parser.add_argument("--seed", type=int, default=20251206)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    destination = args.output or OUTPUT / args.size
+    summary = generate(destination, args.size, args.seed)
+    print(f"Generated {sum(summary['counts'].values()):,} records in {destination}")

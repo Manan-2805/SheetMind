@@ -1,6 +1,7 @@
 import axios, { type AxiosResponse } from "axios";
 
-import type { AutocompleteResponse, DataSource, DataSourcePreview } from "@/types/DataSource";
+import type { DataSource, DataSourcePreview } from "@/types/DataSource";
+import { downloadBlob } from "@/utils/downloadBlob";
 
 import { apiClient as client } from "./apiClient";
 
@@ -64,23 +65,50 @@ export async function getDataSourcePreview(id: string, sheet?: string): Promise<
   }
 }
 
-export async function listForAutocomplete(): Promise<AutocompleteResponse> {
-  try {
-    const res: AxiosResponse<AutocompleteResponse> = await client.get(
-      "/data-sources/list-for-autocomplete"
-    );
-    return res.data;
-  } catch (error) {
-    handleError(error);
-  }
-}
-
 export async function uploadFromUrl(url: string): Promise<DataSource> {
   try {
     const res: AxiosResponse<DataSource> = await client.post("/data-sources/upload-from-url", {
       url,
     });
     return res.data;
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+export type SourceFormat = "original" | "current" | "xlsx" | "csv" | "json";
+
+export async function downloadSource(source: DataSource, format: SourceFormat, sheetId?: string) {
+  try {
+    const response = await client.get<Blob>(`/data-sources/${source.id}/download`, {
+      params: { format, sheet_id: sheetId },
+      responseType: "blob",
+    });
+    const filename = source.original_filename;
+    const sheet = source.sheets.find(({ id }) => id === sheetId);
+    const name =
+      format === "original" || format === "current"
+        ? filename
+        : `${filename.replace(/\.[^.]+$/, "")}${sheet ? ` - ${sheet.sheet_name}` : ""}.${format}`;
+    downloadBlob(response.data, name);
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+      const body = await error.response.data.text();
+      let description: string;
+      try {
+        description = JSON.parse(body).detail;
+      } catch {
+        description = body;
+      }
+      throw new Error(description || "The download could not be prepared.");
+    }
+    handleError(error);
+  }
+}
+
+export async function convertSource(id: string): Promise<DataSource> {
+  try {
+    return (await client.post<DataSource>(`/data-sources/${id}/convert`)).data;
   } catch (error) {
     handleError(error);
   }

@@ -38,7 +38,7 @@ export default function ResultTablesPage() {
       <DocP>Below each result, the action bar provides these options:</DocP>
       <DocUl>
         <DocLi>
-          <strong>Export as Excel</strong> — Downloads the full result as a .xlsx file to Artifacts
+          <strong>Export as Excel</strong> — Downloads the full result as a .xlsx file to Exports
         </DocLi>
         <DocLi>
           <strong>Export as Chart</strong> — Opens the chart builder to visualize the data

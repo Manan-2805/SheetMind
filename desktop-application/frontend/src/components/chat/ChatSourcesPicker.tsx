@@ -52,7 +52,7 @@ export function ChatSourcesPicker({ files, selected, disabled, onApply }: ChatSo
   };
 
   return (
-    <div className="relative mb-2">
+    <div className="relative min-w-0">
       <button
         type="button"
         className="material-surface inline-flex max-w-full items-center gap-2 rounded-xl px-3 py-1.5 text-ui-label text-text-primary hover:bg-bg-hover disabled:opacity-60"
@@ -65,16 +65,19 @@ export function ChatSourcesPicker({ files, selected, disabled, onApply }: ChatSo
         }}
       >
         <Database size={14} aria-hidden="true" />
-        {selected.length
-          ? `Sources · ${selected.length} ${selected.length === 1 ? "sheet" : "sheets"} selected`
-          : "Sources · No sheets selected"}
+        <span className="truncate">
+          Sources ·{" "}
+          {selected.length
+            ? `${selected.length} ${selected.length === 1 ? "sheet" : "sheets"}`
+            : "None"}
+        </span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {draft && (
         <section
           id={panelId}
           aria-label="Chat sources"
-          className="absolute bottom-full left-0 z-20 mb-2 w-[min(29rem,100%)] rounded-2xl border border-border-default bg-bg-elevated p-3 shadow-xl"
+          className="absolute bottom-full left-0 z-20 mb-2 w-[min(29rem,calc(100vw-7rem))] rounded-2xl border border-border-default bg-bg-elevated p-3 shadow-xl"
         >
           <input
             type="search"

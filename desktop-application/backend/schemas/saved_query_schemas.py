@@ -22,8 +22,7 @@ class CreateSavedQueryRequest(BaseModel):
     """Schema or class representation for CreateSavedQueryRequest."""
 
     label: str
-    nl_query: str
-    sql_query: str
+    message_id: str
 
 
 class UpdateSavedQueryRequest(BaseModel):

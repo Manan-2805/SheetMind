@@ -1,16 +1,16 @@
 """Module containing excel_editor_router functionality."""
 
 import asyncio
+from contextlib import closing
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from httpx import HTTPError, HTTPStatusError, TimeoutException
+from openpyxl import load_workbook
 from pydantic import ValidationError
 
 from models.settings_models import get_settings
-from schemas.common_schemas import SuccessResponse
 from schemas.excel_editor_schemas import (
-    ApplyRequest,
     DraftApplyRequest,
     DraftRequest,
     DraftRestoreRequest,
@@ -22,29 +22,26 @@ from schemas.excel_editor_schemas import (
     MutationResponse,
     OpenDraftResponse,
     OpenFileResponse,
-    RestoreRequest,
-    SaveRequest,
     SheetData,
 )
 from schemas.excel_operations import MutationPlan
 from services import excel_draft_service as drafts
+from services.duckdb_service import get_connection
 from services.excel_editor_service import (
     EditorError,
-    apply_mutation_to_disk,
     get_available_files,
-    get_edit_history,
+    get_file_version,
+    get_file_versions,
     get_workbook_download,
-    load_mutation_frame,
     open_excel_file,
     open_excel_sheet,
-    restore_backup,
-    save_manual_edits,
 )
 from services.excel_mutation_service import (
     build_mutation_prompt,
     dry_run_mutation,
     missing_formula_calculation,
 )
+from services.excel_workbook_service import read_sheet
 from services.llm_client import (
     ProviderRequestError,
     complete_openai,
@@ -107,18 +104,9 @@ async def mutate_file(body: MutationRequest):
     # 1. Build prompt
     """Execute the mutate_file operation."""
     try:
-        if body.draftRevision is None:
-            df = await asyncio.to_thread(
-                load_mutation_frame,
-                body.fileId,
-                body.sheetName,
-                len(body.currentRows),
-                body.columns,
-            )
-        else:
-            df = await asyncio.to_thread(
-                drafts.draft_frame, body.fileId, body.sheetName, body.draftRevision
-            )
+        df = await asyncio.to_thread(
+            drafts.draft_frame, body.fileId, body.sheetName, body.draftRevision
+        )
     except EditorError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     question = missing_formula_calculation(body.userInstruction)
@@ -222,55 +210,38 @@ async def mutate_file(body: MutationRequest):
     )
 
 
-@router.post("/apply", response_model=SuccessResponse)
-def apply_mutation(body: ApplyRequest):
-    """Revalidate and apply the proposed operations."""
-    if not body.operations:
-        raise HTTPException(status_code=400, detail="There is no edit to apply.")
-    try:
-        apply_mutation_to_disk(
-            file_id=body.fileId,
-            sheet_name=body.sheetName,
-            operations=body.operations,
-            current_rows=body.currentRows,
-            columns=body.columns,
-        )
-    except EditorError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return SuccessResponse(success=True)
-
-
-@router.post("/save", response_model=SuccessResponse)
-def save_edits(body: SaveRequest):
-    """Execute the save_edits operation."""
-    try:
-        save_manual_edits(
-            file_id=body.fileId, sheets=body.sheets, formatting_map=body.formattingMap
-        )
-        return SuccessResponse(success=True)
-    except EditorError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
 @router.get("/history/{file_id}", response_model=HistoryResponse)
 def get_history(file_id: str):
     """Execute the get_history operation."""
-    history = get_edit_history(file_id)
+    history = get_file_versions(file_id)
     return HistoryResponse(history=history)
 
 
-@router.post("/restore", response_model=SuccessResponse)
-def restore(body: RestoreRequest):
-    """Restore the selected workbook revision."""
+@router.get("/history/{file_id}/{version_id}/download")
+def download_version(file_id: str, version_id: str) -> FileResponse:
+    """Download the exact bytes of a published version."""
     try:
-        restore_backup(body.fileId, body.historyId)
+        with get_connection() as conn:
+            filename, path = get_file_version(conn, file_id, version_id)
+        return FileResponse(path, filename=filename)
     except EditorError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return SuccessResponse(success=True)
+
+
+@router.get("/history/{file_id}/{version_id}/preview", response_model=SheetData)
+def preview_version(file_id: str, version_id: str, sheet: str | None = None):
+    """Read the selected archived worksheet without creating an editor draft."""
+    try:
+        with get_connection() as conn:
+            _, path = get_file_version(conn, file_id, version_id)
+        with closing(load_workbook(path, read_only=False, data_only=True)) as workbook:
+            if sheet and sheet not in workbook.sheetnames:
+                raise EditorError(404, "That sheet is unavailable in this version.")
+            preview = read_sheet(workbook[sheet or workbook.sheetnames[0]])
+            preview.rows = preview.rows[:50]
+            return preview
+    except EditorError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
 
 
 def _draft_operation(operation, *args):

@@ -85,8 +85,7 @@ export function EditorFileSelector({
                     key={file.fileId}
                     type="button"
                     onClick={() => onSelect(file.fileId)}
-                    disabled={!file.editable}
-                    className="desktop-list-row w-full text-left disabled:opacity-50"
+                    className="desktop-list-row w-full text-left"
                   >
                     <FileSpreadsheet
                       size={18}
@@ -98,18 +97,14 @@ export function EditorFileSelector({
                         {file.filename}
                       </span>
                       <span className="desktop-list-meta block">
-                        {file.editable
-                          ? `${file.sheetCount} ${file.sheetCount === 1 ? "sheet" : "sheets"}`
-                          : "Read only"}
+                        {file.sheetCount} {file.sheetCount === 1 ? "sheet" : "sheets"}
                       </span>
                     </span>
-                    {file.editable && (
-                      <ChevronRight
-                        size={14}
-                        className="shrink-0 text-text-secondary"
-                        aria-hidden="true"
-                      />
-                    )}
+                    <ChevronRight
+                      size={14}
+                      className="shrink-0 text-text-secondary"
+                      aria-hidden="true"
+                    />
                   </button>
                 ))}
                 {!results.length && (

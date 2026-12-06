@@ -46,7 +46,7 @@ const desktopRoutes = {
 	"": "SheetMind",
 	"data-sources": "Data Sources",
 	"saved-queries": "Saved Queries",
-	artifacts: "Artifacts",
+	exports: "Exports",
 	dashboards: "Dashboards",
 	"excel-editor": "Excel Editor",
 	settings: "Settings",
@@ -338,8 +338,7 @@ async function verifyDesktopData(page, base) {
 	await page.waitForFunction(() =>
 		document.documentElement.classList.contains("light"),
 	);
-	await page.getByRole("button", { name: "Save All Changes" }).click();
-	await page.getByText("Settings Saved", { exact: true }).waitFor();
+	await page.getByText("Saved", { exact: true }).waitFor();
 	const deleteFiles = page.getByRole("button", {
 		name: "Delete All Files",
 		exact: true,
@@ -591,11 +590,12 @@ async function main() {
 	const defaultDesktop = path.join(root, "desktop-application/frontend/dist");
 	if (process.env.SHEETMIND_WEBKIT_ONLY) {
 		const web = await serveWeb(defaultWeb);
-		const webkit = await playwright.webkit.launch();
+		let webkit;
 		try {
+			webkit = await playwright.webkit.launch();
 			await checkOptics(webkit, web.base, "frosted");
 		} finally {
-			await webkit.close();
+			await webkit?.close();
 			web.stop();
 		}
 		return;
@@ -646,7 +646,11 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+module.exports = { serveDesktop };
+
+if (require.main === module) {
+	main().catch((error) => {
+		console.error(error);
+		process.exitCode = 1;
+	});
+}

@@ -2,29 +2,25 @@
 
 import asyncio
 import json
-import re
 import time
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-import pandas as pd
 from fastapi import WebSocket
 from httpx import HTTPError, HTTPStatusError, TimeoutException
 
 from dependencies import current_username
-from models import artifact_models
+from models import export_models
 from models.chat_source_models import (
     chat_sources_lock,
-    get_saved_sources,
     remove_chat_sources,
     selected_tables,
     store_chat_sources,
 )
 from models.settings_models import get_settings
 from schemas.chat_schemas import (
-    ChatContextRequest,
     ChatContextUsage,
     ChatMessageResponse,
     ChatSessionResponse,
@@ -46,7 +42,6 @@ from services.query_service import get_result_row_limit
 from services.sql_guard import QueryTimeoutError, run_chat_query, run_user_query
 from services.storage_service import (
     get_charts_dir,
-    get_exports_dir,
     remove_chat_charts,
 )
 
@@ -103,7 +98,7 @@ def get_messages(
              token_count_output, confidence_score, result_row_count,
              parent_user_message_id, feedback, feedback_reason, result_data_json, version,
              sql_gen_ms, summary_gen_ms, total_ms, model_name,
-             followups_json, referenced_files_json, chart_url
+             followups_json, source_sheet_ids, chart_url, context_usage_json
         FROM chat_messages
         WHERE session_id = ? AND (?::VARCHAR[] IS NULL OR list_contains(?, id)
             OR (role = 'assistant' AND list_contains(?, parent_user_message_id)))
@@ -145,7 +140,8 @@ def get_messages(
                 total_ms=row[19],
                 model_name=row[20],
                 followups=json.loads(row[21]) if row[21] else None,
-                referenced_files=json.loads(row[22]) if row[22] else None,
+                source_sheet_ids=row[22],
+                context_usage=ChatContextUsage.model_validate_json(row[24]) if row[24] else None,
                 chart_url=row[23],
                 is_error=row[2] == "assistant" and _is_error_response(row[3]),
             )
@@ -228,100 +224,6 @@ def delete_session(session_id: str):
     remove_chat_charts([url for (url,) in charts])
 
 
-def _collect_schema_refs(
-    conn,
-    referenced_files: list[str],
-    content: str,
-    turns: list[dict[str, Any]],
-) -> list[str]:
-    """Execute the _collect_schema_refs operation."""
-    refs = [r for r in referenced_files if r.strip()]
-    if not refs:
-        refs = _extract_references_from_content(conn, content)
-
-    history_refs: list[str] = []
-    for turn in turns:
-        history_refs.extend(turn.get("referenced_files") or [])
-
-    combined: list[str] = []
-    seen = set()
-    for ref in refs + history_refs:
-        ref = ref.strip() if isinstance(ref, str) else ""
-        if ref and ref not in seen:
-            combined.append(ref)
-            seen.add(ref)
-
-    if not combined:
-        rows = conn.execute(
-            "SELECT DISTINCT original_filename FROM excel_files WHERE status = 'completed'"
-        ).fetchall()
-        for r in rows:
-            combined.append(r[0])
-
-    return combined
-
-
-def _extract_table_names_from_sql(sql: str) -> list[str]:
-    """Execute the _extract_table_names_from_sql operation."""
-    if not sql:
-        return []
-    return re.findall(r"\bfile_[0-9A-Za-z_]+\b", sql)
-
-
-def _extract_table_names_from_turns(turns: list[dict[str, Any]]) -> list[str]:
-    """Execute the _extract_table_names_from_turns operation."""
-    names: list[str] = []
-    seen = set()
-    for turn in turns:
-        sql = turn.get("sql_generated") or ""
-        for name in _extract_table_names_from_sql(sql):
-            if name not in seen:
-                names.append(name)
-                seen.add(name)
-    return names
-
-
-def _resolve_tables_by_name(conn, table_names: list[str]) -> list[dict[str, str]]:
-    """Execute the _resolve_tables_by_name operation."""
-    if not table_names:
-        return []
-
-    placeholders = ", ".join(["?"] * len(table_names))
-    rows = conn.execute(
-        f"""
-        SELECT f.original_filename, s.sheet_name, s.table_name
-        FROM excel_sheets s
-        JOIN excel_files f ON f.id = s.excel_file_id
-        WHERE s.table_name IN ({placeholders}) AND f.status = 'completed'
-        """,
-        table_names,
-    ).fetchall()
-
-    entries: dict[str, dict[str, str]] = {}
-    for filename, sheet_name, table_name in rows:
-        entries[str(table_name)] = {
-            "filename": str(filename),
-            "sheet_name": str(sheet_name),
-            "table_name": str(table_name),
-        }
-
-    return [entries[name] for name in table_names if name in entries]
-
-
-def _merge_table_entries(
-    base: list[dict[str, str]],
-    extra: list[dict[str, str]],
-) -> list[dict[str, str]]:
-    """Execute the _merge_table_entries operation."""
-    seen = {entry.get("table_name") for entry in base}
-    for entry in extra:
-        table_name = entry.get("table_name")
-        if table_name and table_name not in seen:
-            base.append(entry)
-            seen.add(table_name)
-    return base
-
-
 def _get_recent_turns(
     conn,
     session_id: str,
@@ -333,7 +235,7 @@ def _get_recent_turns(
         """WITH before_turn AS (
                 SELECT created_at, id FROM chat_messages WHERE session_id = ? AND id = ?
             ), ranked_questions AS (
-                SELECT q.id, q.created_at, q.content, q.referenced_files_json,
+                SELECT q.id, q.created_at, q.content, q.source_sheet_ids,
                        row_number() OVER (ORDER BY q.created_at DESC, q.id DESC) AS ordinal,
                        count(*) OVER () AS question_count
                 FROM chat_messages q
@@ -346,8 +248,8 @@ def _get_recent_turns(
                 (SELECT * FROM ranked_questions WHERE ordinal > ?
                  ORDER BY regexp_matches(content, ?) DESC NULLS LAST, ordinal LIMIT 24)
             )
-            SELECT q.content, q.referenced_files_json, a.content, a.sql_generated, a.feedback_reason,
-                   (SELECT list(coalesce(title, filename)) FROM artifacts WHERE source_message_id = a.id),
+            SELECT q.content, q.source_sheet_ids, a.content, a.sql_generated, a.feedback_reason,
+                   (SELECT list(coalesce(title, filename)) FROM exports WHERE source_message_id = a.id),
                    q.ordinal > ?, q.question_count > ? + 24
             FROM questions q LEFT JOIN LATERAL (
                 SELECT id, content, sql_generated, feedback_reason FROM chat_messages a
@@ -372,12 +274,12 @@ def _get_recent_turns(
             "bot_message": answer or "",
             "sql_generated": sql,
             "feedback_reason": feedback,
-            "referenced_files": json.loads(refs) if refs else [],
-            "artifacts": artifacts or [],
+            "source_sheet_ids": refs,
+            "exports": exports or [],
             "older_excerpt": older,
             "unreviewed_earlier_turns": unreviewed and older,
         }
-        for question, refs, answer, sql, feedback, artifacts, older, unreviewed in rows
+        for question, refs, answer, sql, feedback, exports, older, unreviewed in rows
     ]
 
 
@@ -419,130 +321,6 @@ def _extract_json_sql(raw: str) -> dict[str, Any]:
         raise ValueError("Invalid JSON response from LLM") from exc
 
 
-def _split_reference(value: str) -> tuple[str, str | None]:
-    """Execute the _split_reference operation."""
-    if "::" in value:
-        filename, sheet_name = value.split("::", 1)
-        return filename.strip(), sheet_name.strip() or None
-    if ":" in value:
-        filename, sheet_name = value.split(":", 1)
-        return filename.strip(), sheet_name.strip() or None
-    return value.strip(), None
-
-
-def _extract_references_from_content(conn, content: str) -> list[str]:
-    """Execute the _extract_references_from_content operation."""
-    if not content:
-        return []
-
-    file_rows = conn.execute(
-        "SELECT id, original_filename FROM excel_files WHERE status = 'completed'"
-    ).fetchall()
-    if not file_rows:
-        return []
-
-    sheets_rows = conn.execute("SELECT excel_file_id, sheet_name FROM excel_sheets").fetchall()
-    sheets_by_file: dict[str, list[str]] = {}
-    for file_id, sheet_name in sheets_rows:
-        sheets_by_file.setdefault(str(file_id), []).append(str(sheet_name))
-
-    refs: list[str] = []
-    seen = set()
-    for file_id, filename in file_rows:
-        file_id = str(file_id)
-        filename = str(filename)
-        matched_sheet = False
-        for sheet_name in sheets_by_file.get(file_id, []):
-            if f"#{filename}::{sheet_name}" in content or f"#{filename}:{sheet_name}" in content:
-                ref = f"{filename}::{sheet_name}"
-                if ref not in seen:
-                    refs.append(ref)
-                    seen.add(ref)
-                matched_sheet = True
-        if not matched_sheet and f"#{filename}" in content and filename not in seen:
-            refs.append(filename)
-            seen.add(filename)
-    return refs
-
-
-def _resolve_schema_tables(
-    conn, referenced_files: list[str], content: str
-) -> tuple[list[dict[str, str]], list[str]]:
-    """Execute the _resolve_schema_tables operation."""
-    effective_refs = [r for r in referenced_files if r.strip()]
-    if not effective_refs:
-        effective_refs = _extract_references_from_content(conn, content)
-
-    tables: list[dict[str, str]] = []
-    seen_tables: set[str] = set()
-
-    if effective_refs:
-        for ref in effective_refs:
-            filename, sheet_name = _split_reference(ref)
-            # 1. Verify file exists and belongs to user (status=completed)
-            file_row = conn.execute(
-                "SELECT id FROM excel_files WHERE original_filename = ? AND status = 'completed'",
-                [filename],
-            ).fetchone()
-            if not file_row:
-                continue
-            file_id = str(file_row[0])
-
-            # 2. Query only from excel_sheets to get valid table_names
-            if sheet_name:
-                sheet_row = conn.execute(
-                    """
-                    SELECT sheet_name, table_name
-                    FROM excel_sheets
-                    WHERE excel_file_id = ? AND sheet_name = ?
-                    """,
-                    [file_id, sheet_name],
-                ).fetchone()
-                if sheet_row:
-                    table_name = sheet_row[1]
-                    # DOUBLE CHECK: table_name must start with file_ (SheetMind naming convention)
-                    if (
-                        table_name
-                        and table_name.startswith("file_")
-                        and table_name not in seen_tables
-                    ):
-                        tables.append(
-                            {
-                                "filename": filename,
-                                "sheet_name": sheet_row[0],
-                                "table_name": table_name,
-                            }
-                        )
-                        seen_tables.add(table_name)
-            else:
-                sheet_rows = conn.execute(
-                    """
-                    SELECT sheet_name, table_name
-                    FROM excel_sheets
-                    WHERE excel_file_id = ?
-                    ORDER BY sheet_name ASC
-                    """,
-                    [file_id],
-                ).fetchall()
-                for sheet_row in sheet_rows:
-                    table_name = sheet_row[1]
-                    if (
-                        table_name
-                        and table_name.startswith("file_")
-                        and table_name not in seen_tables
-                    ):
-                        tables.append(
-                            {
-                                "filename": filename,
-                                "sheet_name": sheet_row[0],
-                                "table_name": table_name,
-                            }
-                        )
-                        seen_tables.add(table_name)
-
-    return tables, effective_refs
-
-
 def _build_schema_info(conn, tables: list[dict[str, str]]) -> str:
     """Describe selected tables with one catalog read regardless of source count."""
     empty = "No completed tables available yet."
@@ -577,55 +355,45 @@ def _build_schema_info(conn, tables: list[dict[str, str]]) -> str:
     return "".join(parts) or empty
 
 
-def _get_message_sql(conn, message_id: str) -> tuple[str, str]:
+def get_message_query(conn, message_id: str) -> tuple[str, str, list[str]]:
     """Execute the _get_message_sql operation."""
     row = conn.execute(
-        "SELECT sql_generated, session_id FROM chat_messages WHERE id = ?",
+        "SELECT sql_generated, session_id, source_sheet_ids FROM chat_messages WHERE id = ?",
         [message_id],
     ).fetchone()
     if not row:
         raise ValueError("Message not found")
-    sql, session_id = row
+    sql, session_id, source_sheet_ids = row
     sql = str(sql or "").strip()
     if not sql or sql.startswith("ERROR"):
         raise ValueError("Message has no valid SQL")
-    return sql, str(session_id)
+    return sql, str(session_id), source_sheet_ids
 
 
 def get_message_data(message_id: str, page: int = 1, page_size: int | None = None) -> ResultTable:
     """Execute the get_message_data operation."""
     conn = get_connection()
-    sql, _session_id = _get_message_sql(conn, message_id)
-    return run_user_query(conn, sql, get_result_row_limit(), page, page_size)
+    sql, _, ids = get_message_query(conn, message_id)
+    _, allowed_tables = _query_scope(conn, ids)
+    return run_user_query(
+        conn, sql, get_result_row_limit(), page, page_size, allowed_tables=allowed_tables
+    )
 
 
 def export_message(message_id: str):
     """Execute the export_message operation."""
     conn = get_connection()
-    sql, session_id = _get_message_sql(conn, message_id)
-    table = run_user_query(conn, sql, get_result_row_limit())
+    sql, session_id, ids = get_message_query(conn, message_id)
+    _, allowed_tables = _query_scope(conn, ids)
+    table = run_user_query(conn, sql, get_result_row_limit(), allowed_tables=allowed_tables)
     session_row = conn.execute(
         "SELECT title FROM chat_sessions WHERE id = ?",
         [session_id],
     ).fetchone()
     session_title = session_row[0] if session_row and session_row[0] else "Chat export"
 
-    exports_dir = get_exports_dir()
-    safe_title = re.sub(r"[^0-9A-Za-z_]+", "_", session_title).strip("_") or "chat_export"
-    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    filename = f"{safe_title}_{timestamp}.xlsx"
-    file_path = exports_dir / filename
-    pd.DataFrame(table.rows, columns=[column.key for column in table.columns]).to_excel(
-        file_path, index=False
-    )
-    file_size = file_path.stat().st_size
-
-    return artifact_models.create_export(
-        filename=filename,
-        file_path=str(file_path),
-        file_size_bytes=file_size,
-        title=session_title,
-        source_message_id=message_id,
+    return export_models.export_result(
+        table, session_title, session_id=session_id, message_id=message_id
     )
 
 
@@ -723,124 +491,6 @@ async def generate_sql(messages: list[dict]) -> dict[str, Any]:
     return fallback_res
 
 
-async def generate_nl_summary(
-    result_rows: list, columns: list, user_question: str
-) -> dict[str, Any]:
-    """Execute the generate_nl_summary operation."""
-    prompt = f"""Summarize this query result in 1-2 sentences in plain English.
-Be specific about numbers. Do not use technical terms.
-
-User asked: {user_question}
-Columns: {columns}
-First 5 rows: {result_rows[:5]}
-Total rows: {len(result_rows)}
-
-Respond with only the summary sentence. No JSON."""
-    debug_path = write_debug_prompt(prompt, "NL SUMMARY")
-
-    settings = await asyncio.to_thread(get_settings)
-    input_tokens = 0
-    output_tokens = 0
-
-    if settings.llm_provider == "openai":
-        response = await complete_openai(
-            settings.openai,
-            use_mini=True,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0,
-            max_tokens=120,
-        )
-        input_tokens = (response.usage.prompt_tokens or 0) if response.usage else 0
-        output_tokens = (response.usage.completion_tokens or 0) if response.usage else 0
-        res = {
-            "summary": response.choices[0].message.content.strip(),
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-        }
-        append_debug_response(debug_path, res, "NL SUMMARY RESPONSE")
-        return res
-    else:
-        url = settings.ollama.url.rstrip("/")
-        client = llm_clients.ollama()
-        resp = await client.post(
-            f"{url}/api/generate",
-            json={
-                "model": settings.ollama.model,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0, "num_predict": 120},
-            },
-            timeout=60.0,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        input_tokens = data.get("prompt_eval_count", 0)
-        output_tokens = data.get("eval_count", 0)
-        res = {
-            "summary": data["response"].strip(),
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-        }
-        append_debug_response(debug_path, res, "NL SUMMARY RESPONSE")
-        return res
-
-
-async def generate_followups(result_rows: list, columns: list, user_question: str) -> list[str]:
-    """Generates 3 follow-up questions. Completely silent on failure."""
-    try:
-        prompt = f"""Generate exactly 3 short follow-up questions a user might ask
-next based on this data query result. Each question must be answerable from the
-same data. Each question must be under 12 words. Return ONLY a JSON array of
-3 strings. No prose, no markdown.
-
-User asked: {user_question}
-Columns: {columns}
-Row count: {len(result_rows)}"""
-
-        settings = await asyncio.to_thread(get_settings)
-        if settings.llm_provider == "openai":
-            response = await complete_openai(
-                settings.openai,
-                use_mini=True,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.7,
-                max_tokens=150,
-            )
-            text = response.choices[0].message.content or "[]"
-        else:
-            url = settings.ollama.url.rstrip("/")
-            client = llm_clients.ollama()
-            resp = await client.post(
-                f"{url}/api/generate",
-                json={
-                    "model": settings.ollama.model,
-                    "prompt": prompt,
-                    "stream": False,
-                    "format": "json",
-                },
-                timeout=20.0,  # Allow for cold-start latency
-            )
-            resp.raise_for_status()
-            text = resp.json()["response"]
-
-        # Simple cleanup if not pure json
-        if "[" in text and "]" in text:
-            text = text[text.find("[") : text.rfind("]") + 1]
-
-        data = json.loads(text)
-        if isinstance(data, list):
-            return data[:3]
-        if isinstance(data, dict):
-            # Sometimes LLMs wrap it in an object
-            for val in data.values():
-                if isinstance(val, list):
-                    return val[:3]
-        return []
-    except Exception as e:
-        get_logger().warning("Follow-up generation failed: %s", type(e).__name__)
-        return []
-
-
 def _session_title(content: str) -> str:
     return " ".join(content.split())[:100] or "New conversation"
 
@@ -887,18 +537,17 @@ async def generate_query_label(nl_query: str, sql_query: str) -> str:
         res = response.choices[0].message.content.strip()
         append_debug_response(debug_path, res, "QUERY LABEL GENERATION RESPONSE")
         return res
-    else:
-        url = settings.ollama.url.rstrip("/")
-        client = llm_clients.ollama()
-        resp = await client.post(
-            f"{url}/api/generate",
-            json={"model": settings.ollama.model, "prompt": prompt, "stream": False},
-            timeout=30.0,
-        )
-        resp.raise_for_status()
-        res = resp.json()["response"].strip()
-        append_debug_response(debug_path, res, "QUERY LABEL GENERATION RESPONSE")
-        return res
+    url = settings.ollama.url.rstrip("/")
+    client = llm_clients.ollama()
+    resp = await client.post(
+        f"{url}/api/generate",
+        json={"model": settings.ollama.model, "prompt": prompt, "stream": False},
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    res = resp.json()["response"].strip()
+    append_debug_response(debug_path, res, "QUERY LABEL GENERATION RESPONSE")
+    return res
 
 
 _ws_clients: dict[str, set[WebSocket]] = {}
@@ -1147,30 +796,10 @@ def _fetch_one(conn, sql: str, params: list):
     return conn.execute(sql, params).fetchone()
 
 
-def _prepare_schema_context(
-    conn, referenced_files: list[str], content: str, turns: list[dict[str, Any]]
-) -> tuple[list[str], str]:
-    _, effective_refs = _resolve_schema_tables(conn, referenced_files, content)
-    schema_refs = _collect_schema_refs(conn, referenced_files, content, turns)
-    schema_tables, _ = _resolve_schema_tables(conn, schema_refs, content)
-    history_table_names = _extract_table_names_from_turns(turns)
-    merged_tables = _merge_table_entries(
-        schema_tables, _resolve_tables_by_name(conn, history_table_names)
-    )
-    return effective_refs, _build_schema_info(conn, merged_tables)
-
-
-def _prepare_session_schema_context(
-    conn, referenced_files: list[str], content: str, turns: list[dict[str, Any]], session_id: str
-) -> tuple[list[str], str, set[str] | None]:
-    selection = get_saved_sources(conn, session_id)
-    if selection is None:
-        refs, schema = _prepare_schema_context(conn, referenced_files, content, turns)
-        return refs, schema, None
-
-    additions, refs = _resolve_schema_tables(conn, referenced_files, content)
-    tables = _merge_table_entries(selected_tables(conn, selection), additions)
-    return refs, _build_schema_info(conn, tables), {table["table_name"] for table in tables}
+def _query_scope(conn, source_sheet_ids: list[str]) -> tuple[str, set[str]]:
+    """Build the schema and SQL allowlist from the same explicit selection."""
+    tables = selected_tables(conn, source_sheet_ids)
+    return _build_schema_info(conn, tables), {table["table_name"] for table in tables}
 
 
 def _plan_chat_prompt(
@@ -1198,33 +827,6 @@ def _plan_chat_prompt(
     )
 
 
-def preview_chat_context(body: ChatContextRequest) -> ChatContextUsage:
-    """Account for the next prompt using the same workbook and profile lookup as chat."""
-    with get_connection() as conn:
-        settings = get_settings()
-        turns = _get_recent_turns(conn, body.session_id) if body.session_id else []
-        if body.sheet_ids is not None:
-            additions, _ = _resolve_schema_tables(conn, body.referenced_files, body.question)
-            schema = _build_schema_info(
-                conn, _merge_table_entries(selected_tables(conn, body.sheet_ids), additions)
-            )
-        elif body.session_id:
-            _, schema, _ = _prepare_session_schema_context(
-                conn, body.referenced_files, body.question, turns, body.session_id
-            )
-        else:
-            _, schema = _prepare_schema_context(conn, body.referenced_files, body.question, turns)
-        return _plan_chat_prompt(
-            conn,
-            body.session_id,
-            body.question,
-            schema,
-            turns,
-            settings=settings,
-            propose_title=not turns,
-        ).usage
-
-
 def _persist_chat_memory(conn, session_id: str, plan: PromptPlan) -> None:
     if plan.memory and plan.memory.get("text"):
         encoded = json.dumps(plan.memory)
@@ -1238,13 +840,18 @@ def _persist_chat_memory(conn, session_id: str, plan: PromptPlan) -> None:
 async def create_message(
     session_id: str,
     content: str,
-    referenced_files: list[str],
-    parent_user_message_id: str | None = None,
+    source_sheet_ids: list[str],
     user_message_id: str | None = None,
 ) -> ChatMessageResponse:
     """Save a question once and recover its answer if a request is retried."""
     now = _now()
     conn = await asyncio.to_thread(get_connection)
+    source_sheet_ids = list(dict.fromkeys(source_sheet_ids))
+    if not await asyncio.to_thread(
+        _fetch_one, conn, "SELECT 1 FROM chat_sessions WHERE id = ?", [session_id]
+    ):
+        raise ValueError("Chat session not found.")
+    schema_info, allowed_tables = await asyncio.to_thread(_query_scope, conn, source_sheet_ids)
     user_msg_id = user_message_id or f"msg-{uuid.uuid4().hex[:8]}-u"
 
     inserted = await asyncio.to_thread(
@@ -1252,8 +859,8 @@ async def create_message(
         conn,
         """
         INSERT INTO chat_messages (
-            id, session_id, role, content, created_at, parent_user_message_id, referenced_files_json
-        ) VALUES (?, ?, 'user', ?, ?, ?, ?)
+            id, session_id, role, content, created_at, source_sheet_ids
+        ) VALUES (?, ?, 'user', ?, ?, ?)
         ON CONFLICT (id) DO NOTHING RETURNING id
         """,
         [
@@ -1261,8 +868,7 @@ async def create_message(
             session_id,
             content,
             now,
-            parent_user_message_id,
-            json.dumps(referenced_files),
+            source_sheet_ids,
         ],
     )
     if inserted is None:
@@ -1271,7 +877,7 @@ async def create_message(
         if (
             original is None
             or original.content != content
-            or original.referenced_files != referenced_files
+            or set(original.source_sheet_ids) != set(source_sheet_ids)
         ):
             raise ValueError("This retry does not match the original message.")
         for response in reversed(messages):
@@ -1281,7 +887,7 @@ async def create_message(
                 and not response.is_error
             ):
                 return response
-        return await regenerate_response(session_id, content, referenced_files, user_msg_id)
+        return await regenerate_response(session_id, user_msg_id)
 
     settings = await asyncio.to_thread(get_settings)
     turns = await asyncio.to_thread(
@@ -1290,9 +896,6 @@ async def create_message(
 
     # 1. Gathering files
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "gathering_files"})
-    effective_refs, schema_info, allowed_tables = await asyncio.to_thread(
-        _prepare_session_schema_context, conn, referenced_files, content, turns, session_id
-    )
 
     # 2. Preparing prompt
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "preparing_prompt"})
@@ -1484,8 +1087,8 @@ async def create_message(
         """INSERT INTO chat_messages
         (id, session_id, role, content, created_at, sql_generated, sql_execution_ms, llm_generation_ms,
          token_count_input, token_count_output, result_row_count, parent_user_message_id, result_data_json, version,
-         sql_gen_ms, summary_gen_ms, total_ms, model_name, confidence_score, chart_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+         sql_gen_ms, summary_gen_ms, total_ms, model_name, confidence_score, chart_url, source_sheet_ids, context_usage_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         [
             assistant_msg_id,
             session_id,
@@ -1507,10 +1110,18 @@ async def create_message(
             model_name,
             confidence,
             chart_url,
+            source_sheet_ids,
+            None if _is_error_response(nl_summary) else plan.usage.model_dump_json(),
         ],
     )
     await asyncio.to_thread(
-        conn.execute, "UPDATE chat_sessions SET updated_at = ? WHERE id = ?", [now2, session_id]
+        conn.execute,
+        "UPDATE chat_sessions SET updated_at = ?, last_context_json = coalesce(?, last_context_json) WHERE id = ?",
+        [
+            now2,
+            None if _is_error_response(nl_summary) else plan.usage.model_dump_json(),
+            session_id,
+        ],
     )
 
     followups: list[str] = []
@@ -1544,9 +1155,9 @@ async def create_message(
         token_count_output=total_output_tokens,
         result_row_count=total_db_rows,
         result_data=result_table,
-        referenced_files=effective_refs,
+        source_sheet_ids=source_sheet_ids,
         session_title=session_title,
-        context_usage=plan.usage,
+        context_usage=None if _is_error_response(nl_summary) else plan.usage,
         parent_user_message_id=user_msg_id,
         sql_gen_ms=sql_gen_ms,
         summary_gen_ms=summary_gen_ms,
@@ -1560,12 +1171,23 @@ async def create_message(
 
 async def regenerate_response(
     session_id: str,
-    content: str,
-    referenced_files: list[str],
-    parent_user_message_id: str | None = None,
+    parent_user_message_id: str,
+    reason: str = "",
+    instruction: str = "",
 ) -> ChatMessageResponse:
     """Re-run SQL generation + execution for an existing user query without inserting a new user message."""
     conn = await asyncio.to_thread(get_connection)
+
+    question = await asyncio.to_thread(
+        _fetch_one,
+        conn,
+        "SELECT content, source_sheet_ids FROM chat_messages WHERE session_id = ? AND id = ? AND role = 'user'",
+        [session_id, parent_user_message_id],
+    )
+    if question is None:
+        raise ValueError("Question not found.")
+    content, source_sheet_ids = question
+    schema_info, allowed_tables = await asyncio.to_thread(_query_scope, conn, source_sheet_ids)
 
     # Query and append previous SQL error/query
     prev_sql = None
@@ -1585,8 +1207,10 @@ async def regenerate_response(
                 prev_error = prev_row[1]
 
     effective_content = content
+    if reason or instruction:
+        effective_content += f"\n\nRegeneration reason: {reason}\nInstruction: {instruction}"
     if prev_sql and prev_error:
-        effective_content = f"{content}\n\n[Previous SQL failed: {prev_error}\nSQL attempted: {prev_sql}\nPlease fix and generate a valid SQL query.]"
+        effective_content = f"{effective_content}\n\n[Previous SQL failed: {prev_error}\nSQL attempted: {prev_sql}\nPlease fix and generate a valid SQL query.]"
 
     turns = await asyncio.to_thread(
         _get_recent_turns,
@@ -1596,15 +1220,6 @@ async def regenerate_response(
     )
 
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "gathering_files"})
-    effective_refs, schema_info, allowed_tables = await asyncio.to_thread(
-        _prepare_session_schema_context,
-        conn,
-        referenced_files,
-        effective_content,
-        turns,
-        session_id,
-    )
-
     settings = await asyncio.to_thread(get_settings)
     await _broadcast_ws_event(session_id, {"type": "chat_status", "status": "preparing_prompt"})
     propose_title, session_title = await asyncio.to_thread(
@@ -1714,8 +1329,8 @@ async def regenerate_response(
         """INSERT INTO chat_messages
         (id, session_id, role, content, created_at, sql_generated, sql_execution_ms, llm_generation_ms,
          token_count_input, token_count_output, result_row_count, parent_user_message_id, result_data_json, version,
-            sql_gen_ms, summary_gen_ms, total_ms, model_name, confidence_score, chart_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            sql_gen_ms, summary_gen_ms, total_ms, model_name, confidence_score, chart_url, source_sheet_ids, context_usage_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         [
             assistant_msg_id,
             session_id,
@@ -1737,10 +1352,18 @@ async def regenerate_response(
             model_name,
             confidence,
             chart_url,
+            source_sheet_ids,
+            None if _is_error_response(nl_summary) else plan.usage.model_dump_json(),
         ],
     )
     await asyncio.to_thread(
-        conn.execute, "UPDATE chat_sessions SET updated_at = ? WHERE id = ?", [now2, session_id]
+        conn.execute,
+        "UPDATE chat_sessions SET updated_at = ?, last_context_json = coalesce(?, last_context_json) WHERE id = ?",
+        [
+            now2,
+            None if _is_error_response(nl_summary) else plan.usage.model_dump_json(),
+            session_id,
+        ],
     )
 
     if result_rows and followups:
@@ -1772,9 +1395,9 @@ async def regenerate_response(
         token_count_output=total_output_tokens,
         result_row_count=total_db_rows,
         result_data=result_table,
-        referenced_files=effective_refs,
+        source_sheet_ids=source_sheet_ids,
         session_title=session_title,
-        context_usage=plan.usage,
+        context_usage=None if _is_error_response(nl_summary) else plan.usage,
         parent_user_message_id=parent_user_message_id,
         version=next_version,
         sql_gen_ms=sql_gen_ms,
@@ -1787,47 +1410,54 @@ async def regenerate_response(
     )
 
 
-def delete_message_branch(session_id: str, message_id: str) -> None:
-    """Deletes a message and all subsequent messages in the same session."""
-    conn = get_connection()
-    row = conn.execute("SELECT created_at FROM chat_messages WHERE id = ?", [message_id]).fetchone()
-    if not row:
-        raise ValueError("Message not found")
-    target_time = row[0]
+def _remove_question_branch(conn, session_id: str, message_id: str, *, keep_question: bool) -> None:
+    anchor = conn.execute(
+        "SELECT created_at, id FROM chat_messages WHERE session_id = ? AND id = ? AND role = 'user'",
+        [session_id, message_id],
+    ).fetchone()
+    if anchor is None:
+        raise ValueError("Question not found.")
     conn.execute(
-        "DELETE FROM chat_messages WHERE session_id = ? AND created_at >= ?",
-        [session_id, target_time],
+        """DELETE FROM chat_messages WHERE session_id = ? AND (NOT ? OR id <> ?)
+           AND (id IN (SELECT id FROM chat_messages WHERE session_id = ? AND role = 'user'
+                      AND (created_at, id) >= (?, ?))
+                OR parent_user_message_id IN (SELECT id FROM chat_messages WHERE session_id = ?
+                      AND role = 'user' AND (created_at, id) >= (?, ?)))""",
+        [session_id, keep_question, message_id, session_id, *anchor, session_id, *anchor],
     )
-    conn.execute("UPDATE chat_sessions SET updated_at = ? WHERE id = ?", [_now(), session_id])
+    conn.execute(
+        "UPDATE chat_sessions SET updated_at = ?, context_summary_json = NULL WHERE id = ?",
+        [_now(), session_id],
+    )
+
+
+def delete_message_branch(session_id: str, message_id: str) -> None:
+    """Delete a question and later turns while preserving earlier alternatives."""
+    with get_connection() as conn:
+        conn.begin()
+        _remove_question_branch(conn, session_id, message_id, keep_question=False)
+        conn.commit()
 
 
 def _apply_question_edit(
-    session_id: str, message_id: str, content: str, referenced_files: list[str]
+    session_id: str, message_id: str, content: str, source_sheet_ids: list[str]
 ) -> None:
     with get_connection() as conn:
+        selected_tables(conn, source_sheet_ids)
         conn.begin()
-        row = conn.execute(
-            "SELECT created_at FROM chat_messages WHERE session_id = ? AND id = ? AND role = 'user'",
-            [session_id, message_id],
-        ).fetchone()
-        if row is None:
-            raise ValueError("Message not found")
+        _remove_question_branch(conn, session_id, message_id, keep_question=True)
         conn.execute(
-            "DELETE FROM chat_messages WHERE session_id = ? AND created_at >= ? AND id <> ?",
-            [session_id, row[0], message_id],
-        )
-        conn.execute(
-            "UPDATE chat_messages SET content = ?, referenced_files_json = ? WHERE id = ?",
-            [content, json.dumps(referenced_files), message_id],
+            "UPDATE chat_messages SET content = ?, source_sheet_ids = ? WHERE id = ?",
+            [content, list(dict.fromkeys(source_sheet_ids)), message_id],
         )
         conn.commit()
 
 
 async def edit_user_message(
-    session_id: str, message_id: str, new_content: str, referenced_files: list[str]
+    session_id: str, message_id: str, new_content: str, source_sheet_ids: list[str]
 ) -> ChatMessageResponse:
     """Replace a question's content while keeping its ID available for a retry."""
     await asyncio.to_thread(
-        _apply_question_edit, session_id, message_id, new_content, referenced_files
+        _apply_question_edit, session_id, message_id, new_content, source_sheet_ids
     )
-    return await regenerate_response(session_id, new_content, referenced_files, message_id)
+    return await regenerate_response(session_id, message_id)

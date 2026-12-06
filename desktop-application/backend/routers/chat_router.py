@@ -2,17 +2,14 @@
 
 import asyncio
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from models import chat_history_models, chat_models, chat_source_models
-from schemas.artifact_schemas import ArtifactExportResponse
+from models import chat_history_models, chat_models, chat_source_models, export_models
 from schemas.chat_schemas import (
-    ChatContextRequest,
-    ChatContextUsage,
     ChatMessagePage,
     ChatMessageResponse,
     ChatSearchResponse,
@@ -26,6 +23,7 @@ from schemas.chat_schemas import (
     SavedChatSources,
     SendMessageRequest,
 )
+from schemas.export_schemas import ExportResponse
 from services import chart_service
 from services.chat_suggestions import get_suggestions, prioritize_chat
 from services.llm_client import ProviderRequestError
@@ -86,7 +84,10 @@ class ChartGenerateRequest(BaseModel):
     y_key: str
     title: str = "Chart"
     colors: list[str] | None = None
-    output_format: str = "png"
+    output_format: Literal["png", "svg"] = "png"
+    save_export: bool = False
+    session_id: str | None = None
+    query_id: str | None = None
     value_key: str | None = None
 
 
@@ -104,6 +105,15 @@ async def generate_chart_endpoint(body: ChartGenerateRequest):
             output_format=body.output_format,
             value_key=body.value_key,
         )
+        if body.save_export:
+            await asyncio.to_thread(
+                export_models.create,
+                body.title,
+                body.output_format,
+                lambda path: path.write_bytes(buf.getvalue()),
+                session_id=body.session_id,
+                query_id=body.query_id,
+            )
         media_type = "image/png" if body.output_format == "png" else "image/svg+xml"
         return StreamingResponse(buf, media_type=media_type)
     except Exception as e:
@@ -137,25 +147,19 @@ def get_chat_sources(session_id: str) -> SavedChatSources:
 @router.put("/sessions/{session_id}/sources", response_model=SavedChatSources)
 def set_chat_sources(session_id: str, body: ChatSourcesUpdate) -> SavedChatSources:
     """Save sources for future turns in the conversation."""
-    sheets = chat_source_models.set_chat_sources(session_id, body.sheet_ids)
+    try:
+        sheets = chat_source_models.set_chat_sources(session_id, body.sheet_ids)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if sheets is None:
         raise HTTPException(404, "Chat session not found.")
     return SavedChatSources(sheet_ids=sheets)
 
 
-@router.get(
-    "/sessions/{session_id}/messages",
-    response_model=list[ChatMessageResponse],
-)
-def get_session_messages(session_id: str) -> list[ChatMessageResponse]:
-    """Execute the get_session_messages operation."""
-    return chat_models.get_messages(session_id)
-
-
 @router.get("/sessions/{session_id}/message-page", response_model=ChatMessagePage)
 def get_message_page(
     session_id: str,
-    limit: int = Query(default=25, ge=1, le=50),
+    limit: int = Query(default=8, ge=1, le=8),
     before: str | None = Query(default=None, max_length=100),
     focus: str | None = Query(default=None, max_length=100),
 ) -> ChatMessagePage:
@@ -172,12 +176,6 @@ def get_message_page(
 def search_history(q: str = Query(max_length=120)) -> ChatSearchResponse:
     """Search titles and user questions across the current local profile."""
     return chat_history_models.search_history(q)
-
-
-@router.post("/context", response_model=ChatContextUsage)
-def preview_context(body: ChatContextRequest) -> ChatContextUsage:
-    """Return the actual prompt sections and estimated next-request context budget."""
-    return chat_models.preview_chat_context(body)
 
 
 @router.post(
@@ -201,8 +199,7 @@ async def create_message(
             chat_models.create_message(
                 session_id=session_id,
                 content=body.content,
-                referenced_files=body.referenced_files,
-                parent_user_message_id=body.parent_user_message_id,
+                source_sheet_ids=body.source_sheet_ids,
                 user_message_id=body.user_message_id,
             ),
         )
@@ -241,8 +238,8 @@ def get_message_data(message_id: str, page: int = 1, page_size: int | None = Non
         raise HTTPException(status_code=status, detail=message) from exc
 
 
-@router.post("/messages/{message_id}/export", response_model=ArtifactExportResponse)
-def export_message(message_id: str) -> ArtifactExportResponse:
+@router.post("/messages/{message_id}/export", response_model=ExportResponse)
+def export_message(message_id: str) -> ExportResponse:
     """Execute the export_message operation."""
     try:
         return chat_models.export_message(message_id)
@@ -267,46 +264,32 @@ def set_message_feedback(message_id: str, body: FeedbackRequest):
 class RegenerateRequest(BaseModel):
     """Schema or class representation for RegenerateRequest."""
 
-    content: str
-    referenced_files: list[str] = []
-    reason: str = ""
-    instruction: str = ""
-    parent_user_message_id: str | None = None
+    parent_user_message_id: str
+    reason: str = Field(default="", max_length=200)
+    instruction: str = Field(default="", max_length=2000)
 
 
 @router.post("/sessions/{session_id}/regenerate", response_model=ChatMessageResponse)
 async def regenerate_message(
     session_id: str, body: RegenerateRequest, request: Request
 ) -> ChatMessageResponse | Response:
-    """Execute the regenerate_message operation."""
-    if len(body.content) > 2000:
-        raise HTTPException(
-            status_code=400,
-            detail="Message content cannot exceed 2000 characters.",
+    """Generate another answer using the stored question and selection."""
+    try:
+        return await _until_disconnect(
+            request,
+            chat_models.regenerate_response(
+                session_id, body.parent_user_message_id, body.reason, body.instruction
+            ),
         )
-    # Build a combined prompt from content, reason, and instruction
-    combined_content = body.content
-    if body.reason or body.instruction:
-        combined_content += (
-            f"\n\nRegeneration requested because: {body.reason}\nInstruction: {body.instruction}"
-        )
-
-    return await _until_disconnect(
-        request,
-        chat_models.regenerate_response(
-            session_id=session_id,
-            content=combined_content,
-            referenced_files=body.referenced_files,
-            parent_user_message_id=body.parent_user_message_id,
-        ),
-    )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 class EditMessageRequest(BaseModel):
-    """Schema or class representation for EditMessageRequest."""
+    """A replacement question and its explicitly selected sources."""
 
     content: str
-    referenced_files: list[str] = []
+    source_sheet_ids: list[str] = Field(max_length=500)
 
 
 @router.put("/sessions/{session_id}/messages/{message_id}", response_model=ChatMessageResponse)
@@ -326,7 +309,7 @@ async def edit_message(
                 session_id=session_id,
                 message_id=message_id,
                 new_content=body.content,
-                referenced_files=body.referenced_files,
+                source_sheet_ids=body.source_sheet_ids,
             ),
         )
     except ValueError as e:

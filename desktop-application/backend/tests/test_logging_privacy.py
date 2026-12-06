@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
-from services.llm_service import _call_llm_json
+from services.llm_client import complete_openai_json
 from services.prompt_debug_service import (
     append_debug_response,
     prune_debug_prompts,
@@ -61,9 +61,9 @@ class LoggingPrivacyTests(IsolatedAsyncioTestCase):
             ),
         )
         with (
-            patch("services.llm_service.llm_clients.openai", return_value=client),
+            patch("services.llm_client.llm_clients.openai", return_value=client),
             self.assertLogs("sheetmind", level="WARNING") as logs,
             self.assertRaisesRegex(ValueError, "invalid JSON"),
         ):
-            await _call_llm_json(settings, [])
+            await complete_openai_json(settings.openai, [])
         self.assertFalse(any(invalid_content in message for message in logs.output))

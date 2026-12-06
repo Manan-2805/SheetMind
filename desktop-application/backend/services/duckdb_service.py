@@ -55,7 +55,8 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
             error_message VARCHAR,
             row_count INTEGER,
             column_count INTEGER,
-            updated_at TIMESTAMP
+            updated_at TIMESTAMP,
+            converted_from VARCHAR UNIQUE
         )
     """)
 
@@ -77,7 +78,10 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
             title VARCHAR NOT NULL,
             created_at TIMESTAMP NOT NULL,
             updated_at TIMESTAMP NOT NULL,
-            is_favorite BOOLEAN DEFAULT false
+            is_favorite BOOLEAN DEFAULT false,
+            title_state VARCHAR DEFAULT 'fixed',
+            context_summary_json VARCHAR,
+            last_context_json VARCHAR
         )
     """)
 
@@ -101,7 +105,8 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
             result_data_json VARCHAR,
             version INTEGER DEFAULT 1,
             followups_json VARCHAR,
-            referenced_files_json VARCHAR,
+            source_sheet_ids VARCHAR[] NOT NULL DEFAULT [],
+            context_usage_json VARCHAR,
             sql_gen_ms INTEGER,
             summary_gen_ms INTEGER,
             total_ms INTEGER,
@@ -109,18 +114,13 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
             chart_url VARCHAR
         )
     """)
-    conn.execute(
-        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS title_state VARCHAR DEFAULT 'fixed'"
-    )
-
-    conn.execute("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS context_summary_json VARCHAR")
-
     conn.execute("""
         CREATE TABLE IF NOT EXISTS saved_queries (
             id VARCHAR PRIMARY KEY,
             label VARCHAR NOT NULL,
             nl_query VARCHAR NOT NULL,
             sql_query VARCHAR NOT NULL,
+            source_sheet_ids VARCHAR[] NOT NULL,
             created_at TIMESTAMP NOT NULL,
             last_used_at TIMESTAMP NOT NULL,
             use_count INTEGER DEFAULT 0,
@@ -129,15 +129,17 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """)
 
     conn.execute("""
-        CREATE TABLE IF NOT EXISTS artifacts (
+        CREATE TABLE IF NOT EXISTS exports (
             id VARCHAR PRIMARY KEY,
-            type VARCHAR NOT NULL,
             filename VARCHAR NOT NULL,
+            format VARCHAR NOT NULL,
             file_path VARCHAR NOT NULL,
-            file_size_bytes BIGINT NOT NULL DEFAULT 0,
+            file_size_bytes BIGINT NOT NULL,
             created_at TIMESTAMP NOT NULL,
+            source_session_id VARCHAR,
             source_message_id VARCHAR,
-            title VARCHAR
+            source_query_id VARCHAR,
+            title VARCHAR NOT NULL
         )
     """)
 
@@ -149,15 +151,16 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """)
 
     conn.execute("""
-        CREATE TABLE IF NOT EXISTS edit_history (
+        CREATE TABLE IF NOT EXISTS source_versions (
             id VARCHAR PRIMARY KEY,
             excel_file_id VARCHAR NOT NULL,
-            sheet_name VARCHAR NOT NULL,
-            operation_type VARCHAR NOT NULL,
-            rows_affected INTEGER NOT NULL,
-            applied_at TIMESTAMP NOT NULL,
-            backup_path VARCHAR NOT NULL,
-            was_confirmed BOOLEAN DEFAULT true
+            version INTEGER NOT NULL,
+            operation VARCHAR NOT NULL,
+            created_at TIMESTAMP NOT NULL,
+            path VARCHAR NOT NULL,
+            digest VARCHAR NOT NULL,
+            restored_from INTEGER,
+            UNIQUE (excel_file_id, version)
         )
     """)
 
@@ -165,23 +168,23 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
         CREATE TABLE IF NOT EXISTS dashboards (
             id VARCHAR PRIMARY KEY,
             title VARCHAR NOT NULL,
-            layout_json VARCHAR NOT NULL,
-            created_at TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP NOT NULL,
-            is_favorite BOOLEAN DEFAULT false,
-            thumbnail_path VARCHAR
+            created_at TIMESTAMP NOT NULL
         )
     """)
-
     conn.execute("""
         CREATE TABLE IF NOT EXISTS dashboard_widgets (
             id VARCHAR PRIMARY KEY,
             dashboard_id VARCHAR NOT NULL,
-            widget_type VARCHAR NOT NULL,
-            label VARCHAR NOT NULL,
-            saved_query_id VARCHAR,
-            column_config_json VARCHAR NOT NULL,
-            position_json VARCHAR NOT NULL,
-            size VARCHAR NOT NULL
+            title VARCHAR NOT NULL,
+            kind VARCHAR NOT NULL,
+            x VARCHAR,
+            y VARCHAR,
+            chart_type VARCHAR NOT NULL,
+            sql_query VARCHAR NOT NULL,
+            source_sheet_ids VARCHAR[] NOT NULL,
+            position INTEGER NOT NULL,
+            result_json VARCHAR,
+            refreshed_at TIMESTAMP,
+            error VARCHAR
         )
     """)

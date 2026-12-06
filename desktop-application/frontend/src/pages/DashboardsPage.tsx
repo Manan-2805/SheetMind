@@ -1,288 +1,340 @@
-import { ChevronLeft, ChevronRight, Layout, Plus, Search, Star, Trash2 } from "lucide-react";
-import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { dashboardError, dashboardsApi } from "@/api/dashboardsApi";
+import { ChartRenderer } from "@/components/charts/ChartRenderer";
+import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAppDialog } from "@/hooks/useAppDialog";
+import { useToast } from "@/hooks/useToast";
+import type { Dashboard, DashboardWidget } from "@/types/dashboard";
 import { formatAbsoluteDateTime } from "@/utils/formatDate";
-import { dashboardsApi } from "../api/dashboardsApi";
-import { DashboardView } from "../components/dashboard/DashboardView";
-import { DashboardWizard } from "../components/dashboard/DashboardWizard";
-import type { Dashboard } from "../types/dashboard";
 
-type ViewMode = "view" | "create" | "redesign";
-
-export const DashboardsPage: React.FC = () => {
+export function DashboardsPage() {
+  const [params, setParams] = useSearchParams();
+  const [boards, setBoards] = useState<Dashboard[] | null>(null);
+  const [board, setBoard] = useState<Dashboard | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{
+    mode: "create" | "board" | "widget";
+    title: string;
+    widget?: string;
+  } | null>(null);
+  const active = params.get("dashboard") ?? boards?.[0]?.id;
   const { confirmAction } = useAppDialog();
-  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [sort, setSort] = useState("name");
+  const { addToast } = useToast();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("view");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dashboardToRedesign, setDashboardToRedesign] = useState<Dashboard | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
-  const loadDashboards = useCallback(
-    async (q = search) => {
-      setLoading(true);
-      try {
-        const data = await dashboardsApi.listDashboards(q, filter, sort);
-        setDashboards(data);
-        if (data.length > 0 && !selectedId && viewMode === "view") {
-          setSelectedId(data[0].id);
-        }
-      } catch (e) {
-        console.error("Failed to load dashboards", e);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [filter, sort, selectedId, viewMode, search]
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload when filter or sort changes. Search and dashboard actions reload explicitly.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      loadDashboards();
-    }, 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, sort]);
-
-  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearch(e.target.value);
-    loadDashboards(e.target.value);
-  };
-
-  const toggleFavorite = async (id: string, current: boolean, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setDashboards((prev) =>
-      prev.map((db) => (db.id === id ? { ...db, is_favorite: !current } : db))
-    );
-    try {
-      await dashboardsApi.updateDashboard(id, { is_favorite: !current });
-    } catch (err) {
-      console.error(err);
-      setDashboards((prev) =>
-        prev.map((db) => (db.id === id ? { ...db, is_favorite: current } : db))
-      );
-    }
-  };
-
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (
-      await confirmAction({
-        title: "Delete dashboard",
-        description: "The dashboard and its widgets will be permanently removed.",
-        confirmLabel: "Delete dashboard",
+    let live = true;
+    void dashboardsApi
+      .list()
+      .then((items) => {
+        if (live) setBoards(items);
       })
-    ) {
-      try {
-        await dashboardsApi.deleteDashboard(id);
-        if (selectedId === id) {
-          setSelectedId(null);
-        }
-        loadDashboards();
-      } catch (err) {
-        console.error(err);
-      }
+      .catch((reason) => {
+        if (live) setError(dashboardError(reason));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    if (active) {
+      void dashboardsApi
+        .get(active)
+        .then((data) => {
+          if (live) setBoard(data);
+        })
+        .catch((reason) => {
+          if (live) setError(dashboardError(reason));
+        });
     }
-  };
+    return () => {
+      live = false;
+    };
+  }, [active]);
 
-  const handleCreate = () => {
-    setDashboardToRedesign(null);
-    setViewMode("create");
-  };
-
-  const handleRedesign = async (id: string) => {
+  const current = board?.id === active ? board : null;
+  const perform = async (request: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
     try {
-      const db = await dashboardsApi.getDashboard(id);
-      setDashboardToRedesign(db);
-      setViewMode("redesign");
-    } catch (e) {
-      console.error("Failed to fetch dashboard for redesign", e);
+      await request();
+    } catch (reason) {
+      setError(dashboardError(reason));
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleCancelWizard = () => {
-    setViewMode("view");
-    setDashboardToRedesign(null);
-    loadDashboards();
+  const change = (request: () => Promise<Dashboard>) =>
+    perform(async () => setBoard(await request()));
+  const move = (id: string, delta: number) => {
+    if (!current) return;
+    const ids = current.widgets.map((widget) => widget.id);
+    const at = ids.indexOf(id);
+    [ids[at], ids[at + delta]] = [ids[at + delta], ids[at]];
+    void change(() => dashboardsApi.order(current.id, ids));
   };
 
-  const handleSaveSuccess = () => {
-    setViewMode("view");
-    setDashboardToRedesign(null);
-    loadDashboards();
+  const saveName = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!edit) return;
+    void perform(async () => {
+      const title = edit.title.trim();
+      if (edit.mode === "create") {
+        const added = await dashboardsApi.create(title);
+        setBoards((list) => [...(list ?? []), added]);
+        setParams({ dashboard: added.id });
+        setBoard(added);
+      } else if (current && edit.widget) {
+        setBoard(await dashboardsApi.renameWidget(current.id, edit.widget, title));
+      } else if (current) {
+        const updated = await dashboardsApi.rename(current.id, title);
+        setBoard(updated);
+        setBoards((list) => list?.map((item) => (item.id === updated.id ? updated : item)) ?? null);
+      }
+      setEdit(null);
+    });
   };
-
-  if (viewMode === "create" || viewMode === "redesign") {
-    return (
-      <div className="w-full h-full overflow-hidden">
-        <DashboardWizard
-          onCancel={handleCancelWizard}
-          onSaveSuccess={handleSaveSuccess}
-          initialDashboard={dashboardToRedesign}
-        />
-      </div>
-    );
-  }
 
   return (
-    <div className="w-full h-full flex text-foreground overflow-hidden">
-      {/* Left Collapsible Sidebar */}
-      <div
-        className={`border-r border-border flex flex-col transition-all duration-300 relative shrink-0 ${
-          sidebarOpen ? "w-[min(16rem,calc(100%-2rem))] lg:w-80" : "w-0 border-r-0"
-        }`}
-      >
-        {sidebarOpen && (
-          <div className="flex flex-col h-full overflow-hidden">
-            {/* Sidebar Header */}
-            <div className="p-4 border-b border-border flex items-center justify-between">
-              <h1 className="text-lg font-bold tracking-tight">Dashboards</h1>
-              <button
-                type="button"
-                onClick={handleCreate}
-                className="bg-accent text-white hover:scale-[1.02] active:scale-[0.98] p-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-md shadow-accent/15"
-              >
-                <Plus size={14} />
-                <span>New</span>
-              </button>
-            </div>
-
-            {/* Filters and Search */}
-            <div className="p-4 space-y-3 border-b border-border bg-muted/20">
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
-                <input
-                  type="text"
-                  aria-label="Search dashboards"
-                  placeholder="Search..."
-                  value={search}
-                  onChange={handleSearch}
-                  className="w-full bg-background border border-input rounded-md pl-9 pr-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent transition-all"
-                />
-              </div>
-
-              <div className="flex space-x-2">
-                <select
-                  aria-label="Filter dashboards"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  className="flex-1 bg-background border border-input rounded-md px-2 py-1 text-xs outline-none cursor-pointer font-medium"
-                >
-                  <option value="all">All</option>
-                  <option value="favorites">Favorites</option>
-                  <option value="recent">Recent</option>
-                </select>
-                <select
-                  aria-label="Sort dashboards"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                  className="flex-1 bg-background border border-input rounded-md px-2 py-1 text-xs outline-none cursor-pointer font-medium"
-                >
-                  <option value="name">A-Z Name</option>
-                  <option value="created">Created</option>
-                  <option value="viewed">Updated</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Sidebar Lists */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-1">
-              {loading && dashboards.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">Loading...</div>
-              ) : dashboards.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  No dashboards found.
-                </div>
-              ) : (
-                dashboards.map((db) => (
-                  <div
-                    key={db.id}
-                    className="desktop-list-row"
-                    data-selected={selectedId === db.id}
-                  >
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left"
-                      onClick={() => setSelectedId(db.id)}
-                    >
-                      <span className="desktop-list-title block" title={db.title}>
-                        {db.title}
-                      </span>
-                      <span className="desktop-list-meta block">
-                        {db.widgets.length} metrics · {formatAbsoluteDateTime(db.updated_at)}
-                      </span>
-                    </button>
-                    <div className="desktop-list-actions">
-                      <button
-                        type="button"
-                        className="desktop-list-action"
-                        aria-label="Toggle favorite"
-                        aria-pressed={db.is_favorite}
-                        onClick={(event) => toggleFavorite(db.id, db.is_favorite, event)}
-                      >
-                        <Star size={13} fill={db.is_favorite ? "currentColor" : "none"} />
-                      </button>
-                      <button
-                        type="button"
-                        className="desktop-list-action"
-                        aria-label="Delete dashboard"
-                        onClick={(event) => handleDelete(db.id, event)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Sidebar Toggle Handle */}
+    <div className="flex h-full flex-col overflow-auto">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle p-5">
+        <h1 className="text-page-heading">Dashboards</h1>
         <button
+          className="desktop-list-action"
           type="button"
-          aria-label={sidebarOpen ? "Hide dashboard list" : "Show dashboard list"}
-          aria-expanded={sidebarOpen}
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="absolute -right-6 top-1/2 z-20 grid size-6 -translate-y-1/2 place-items-center rounded-r-md border border-border material-popover shadow-md hover:bg-muted transition-colors"
+          onClick={() => setEdit({ mode: "create", title: "" })}
         >
-          {sidebarOpen ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
+          New dashboard
         </button>
-      </div>
-
-      {/* Right Details Panel */}
-      <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
-        {selectedId ? (
-          <DashboardView
-            dashboardId={selectedId}
-            onBack={() => setSelectedId(null)}
-            onRedesign={handleRedesign}
-          />
-        ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-muted/10">
-            <Layout size={48} className="text-muted-foreground/30 mb-4 animate-bounce-slow" />
-            <h2 className="text-xl font-semibold tracking-tight">No Dashboard Selected</h2>
-            <p className="text-sm text-muted-foreground max-w-sm mt-1">
-              Select an existing dashboard from the sidebar, or create a brand new interactive
-              dashboard layout.
-            </p>
-            <button
-              type="button"
-              onClick={handleCreate}
-              className="mt-4 bg-accent text-white hover:scale-[1.02] active:scale-[0.98] px-4 py-2 rounded-md text-sm font-semibold flex items-center space-x-2 transition-all shadow-lg shadow-accent/20"
-            >
-              <Plus size={16} />
-              <span>Create Dashboard</span>
-            </button>
+      </header>
+      <div className="grid gap-4 p-4 sm:p-6">
+        {error && (
+          <p role="alert" className="text-body text-destructive">
+            {error}
+          </p>
+        )}
+        {boards === null && !error && <output>Loading dashboards…</output>}
+        {boards?.length === 0 && (
+          <p className="text-body">Pin a result from Chat or Saved Queries to start a dashboard.</p>
+        )}
+        {!!boards?.length && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-ui-label">
+              Dashboard
+              <select
+                className="desktop-field p-2"
+                value={active}
+                disabled={busy}
+                onChange={(event) => {
+                  setError("");
+                  setParams({ dashboard: event.target.value });
+                }}
+              >
+                {boards.map(({ id, title }) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {current && (
+              <>
+                <button
+                  type="button"
+                  className="desktop-list-action"
+                  disabled={busy || !current.widgets.length}
+                  onClick={() => void change(() => dashboardsApi.refresh(current.id))}
+                >
+                  Refresh dashboard
+                </button>
+                <button
+                  type="button"
+                  className="desktop-list-action"
+                  disabled={busy}
+                  onClick={() => setEdit({ mode: "board", title: current.title })}
+                >
+                  Rename dashboard
+                </button>
+                <button
+                  type="button"
+                  className="desktop-list-action text-destructive"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      await confirmAction({
+                        title: "Delete dashboard",
+                        description: `Delete ${current.title} and its widgets?`,
+                        confirmLabel: "Delete dashboard",
+                      })
+                    ) {
+                      void perform(async () => {
+                        await dashboardsApi.delete(current.id);
+                        setBoards((list) => list?.filter(({ id }) => id !== current.id) ?? null);
+                        setBoard(null);
+                        setParams({});
+                      });
+                    }
+                  }}
+                >
+                  Delete dashboard
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {busy && <output className="text-ui-label">Updating dashboard…</output>}
+        {active && !current && !error && <output>Loading widgets…</output>}
+        {current && current.widgets.length === 0 && (
+          <p className="text-body">
+            Pin a result from Chat or Saved Queries to add the first widget.
+          </p>
+        )}
+        {current && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {current.widgets.map((widget, index) => (
+              <section className="material-surface min-w-0 rounded-2xl p-4" key={widget.id}>
+                <h2 className="text-panel-heading">{widget.title}</h2>
+                <p className="my-2 text-ui-label text-text-secondary">
+                  {widget.refreshed_at
+                    ? `Last successful refresh ${formatAbsoluteDateTime(widget.refreshed_at)}`
+                    : "Awaiting first successful refresh"}
+                </p>
+                {widget.error && (
+                  <p role="status" className="mb-2 text-body text-destructive">
+                    {widget.error} {widget.result && "Showing the last successful result."}
+                  </p>
+                )}
+                <WidgetContent widget={widget} />
+                <div className="mt-3 flex flex-wrap gap-1">
+                  <button
+                    className="desktop-list-action"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void change(() => dashboardsApi.refresh(current.id, widget.id))}
+                  >
+                    Refresh
+                  </button>
+                  <button
+                    className="desktop-list-action"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setEdit({ mode: "widget", title: widget.title, widget: widget.id })
+                    }
+                  >
+                    Rename
+                  </button>
+                  <button
+                    className="desktop-list-action"
+                    type="button"
+                    disabled={busy || index === 0}
+                    onClick={() => move(widget.id, -1)}
+                  >
+                    Move earlier
+                  </button>
+                  <button
+                    className="desktop-list-action"
+                    type="button"
+                    disabled={busy || index === current.widgets.length - 1}
+                    onClick={() => move(widget.id, 1)}
+                  >
+                    Move later
+                  </button>
+                  <button
+                    className="desktop-list-action"
+                    type="button"
+                    disabled={busy || !widget.result || !!widget.error}
+                    onClick={() =>
+                      void perform(async () => {
+                        await dashboardsApi.exportWidget(current.id, widget.id);
+                        addToast({ type: "success", title: "Saved to Exports" });
+                      })
+                    }
+                  >
+                    Export result
+                  </button>
+                  <button
+                    className="desktop-list-action text-destructive"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void change(() => dashboardsApi.removeWidget(current.id, widget.id))
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </section>
+            ))}
           </div>
         )}
       </div>
+      <Dialog open={edit !== null} onOpenChange={(open) => !open && !busy && setEdit(null)}>
+        <DialogContent>
+          <DialogTitle>{edit?.mode === "create" ? "New dashboard" : "Rename"}</DialogTitle>
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          {edit && (
+            <form className="grid gap-3" onSubmit={saveName}>
+              <label className="grid gap-1">
+                Name
+                <input
+                  className="desktop-field p-2"
+                  required
+                  maxLength={100}
+                  value={edit.title}
+                  onChange={(event) => setEdit({ ...edit, title: event.target.value })}
+                />
+              </label>
+              <button
+                className="desktop-list-action justify-self-start"
+                type="submit"
+                disabled={busy}
+              >
+                Save name
+              </button>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
-};
+}
+
+function WidgetContent({ widget }: { widget: DashboardWidget }) {
+  const { result, kind, x, y } = widget;
+  if (!result?.rows.length) return <p className="text-body">No result rows.</p>;
+  if (kind === "kpi") {
+    return <p className="text-page-heading">{String(Object.values(result.rows[0])[0])}</p>;
+  }
+  if (kind === "chart" && x && y) {
+    const rows = result.rows.slice(0, 50);
+    return (
+      <ChartRenderer
+        chartId={widget.id}
+        type={widget.chart_type}
+        categories={rows.map((row) => String(row[x] ?? ""))}
+        series={[
+          {
+            name: y,
+            data: rows.map((row) => (typeof row[y] === "number" ? Number(row[y]) : null)),
+          },
+        ]}
+      />
+    );
+  }
+  return (
+    <div className="h-64 min-w-0">
+      <ExcelPreviewGrid result={result} />
+    </div>
+  );
+}

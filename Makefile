@@ -16,7 +16,7 @@ help:
 		'  make desktop-package VERSION=1.2.3   Build an installer for this OS' \
 		'  make desktop-build-linux / desktop-build-macos / desktop-build-windows' \
 		'                            Build the installer on the specified native OS' \
-		'  make desktop-test-data   Generate linked Excel workbooks and a test guide' \
+		'  make desktop-test-data   Generate linked Excel and CSV test data' \
 		'  make web                 Start the web development stack in Docker' \
 		'  make web-preview         Start the website demo in one container' \
 		'  make web-restart         Reload .env and restart the development stack' \

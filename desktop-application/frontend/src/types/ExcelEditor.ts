@@ -13,7 +13,6 @@ export interface ExcelEditorFile {
   fileId: string; // matches excel_files.id in DuckDB
   filename: string;
   sheetCount: number;
-  editable: boolean;
   fileSizeBytes: number;
   uploadedAt: string;
 }

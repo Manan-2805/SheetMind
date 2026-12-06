@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
   Eye,
   Plus,
@@ -12,9 +13,12 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { useNavigate } from "react-router-dom";
 
 import {
+  convertSource,
   deleteDataSource,
+  downloadSource,
   getDataSourcePreview,
   getDataSources,
+  type SourceFormat,
   uploadFile,
   uploadFromUrl,
 } from "@/api/dataSourcesApi";
@@ -41,6 +45,11 @@ export function DataSourcesPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState<UploadingFile[]>([]);
+  const [conversion, setConversion] = useState<{ original: string; fileId?: string } | null>(null);
+  const [downloading, setDownloading] = useState<DataSource | null>(null);
+  const [downloadFormat, setDownloadFormat] = useState<SourceFormat>("original");
+  const [downloadSheet, setDownloadSheet] = useState("");
+  const [downloadBusy, setDownloadBusy] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewSheet, setPreviewSheet] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<DataSourcePreview | null>(null);
@@ -222,6 +231,51 @@ export function DataSourcesPage() {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files.length > 0) handleUpload(e.dataTransfer.files);
+  };
+
+  useEffect(() => {
+    if (!conversion?.fileId) return;
+    const result = sources.find((source) => source.id === conversion.fileId);
+    if (result?.status === "completed") {
+      navigate(`/excel-editor?fileId=${encodeURIComponent(result.id)}`);
+    } else if (result?.status === "error") {
+      setConversion(null);
+      addToast({
+        type: "error",
+        title: "Conversion could not be imported",
+        description: result.error_message ?? undefined,
+      });
+    }
+  }, [sources, conversion, navigate, addToast]);
+
+  const handleConvert = async (source: DataSource) => {
+    setConversion({ original: source.id });
+    try {
+      const converted = await convertSource(source.id);
+      setConversion({ original: source.id, fileId: converted.id });
+      await load();
+    } catch (error) {
+      setConversion(null);
+      addToast({
+        type: "error",
+        title: "Conversion failed",
+        description: (error as Error).message,
+      });
+    }
+  };
+
+  const handleDownload = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!downloading || downloadBusy) return;
+    setDownloadBusy(true);
+    try {
+      await downloadSource(downloading, downloadFormat, downloadSheet || undefined);
+      setDownloading(null);
+    } catch (error) {
+      addToast({ type: "error", title: "Download failed", description: (error as Error).message });
+    } finally {
+      setDownloadBusy(false);
+    }
   };
 
   const openPreview = async (id: string, sheetName?: string) => {
@@ -462,6 +516,13 @@ export function DataSourcesPage() {
           </div>
         )}
 
+        {sources.some((source) => /\.csv$/i.test(source.original_filename)) && (
+          <p className="mb-3 rounded-lg border border-border-subtle px-3 py-2 text-ui-label text-text-secondary">
+            CSV files support data analysis. Convert a CSV to Excel to edit it in the spreadsheet
+            editor.
+          </p>
+        )}
+
         {isLoading ? (
           <SkeletonTable />
         ) : filteredSources.length === 0 ? (
@@ -469,7 +530,7 @@ export function DataSourcesPage() {
             <p className="text-body" style={{ color: "var(--color-text-tertiary)" }}>
               {searchQuery
                 ? "No matching data sources found."
-                : "No data sources yet. Upload an Excel file to get started."}
+                : "No data sources yet. Upload an Excel or CSV file to get started."}
             </p>
           </div>
         ) : (
@@ -661,24 +722,36 @@ export function DataSourcesPage() {
                                 >
                                   <Eye size={13} /> Preview
                                 </button>
+                                {/\.csv$/i.test(src.original_filename) ? (
+                                  <button
+                                    type="button"
+                                    className="desktop-list-action whitespace-nowrap"
+                                    disabled={conversion !== null}
+                                    onClick={() => void handleConvert(src)}
+                                  >
+                                    {conversion?.original === src.id
+                                      ? "Converting…"
+                                      : "Convert to Excel"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="desktop-list-action"
+                                    onClick={() => navigate(`/excel-editor?fileId=${src.id}`)}
+                                  >
+                                    <ExternalLink size={13} /> Edit
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigate(`/excel-editor?fileId=${src.id}`);
+                                  className="desktop-list-action"
+                                  onClick={() => {
+                                    setDownloadFormat("original");
+                                    setDownloadSheet("");
+                                    setDownloading(src);
                                   }}
-                                  className="flex items-center gap-1 text-ui-label transition-colors duration-[120ms]"
-                                  style={{ color: "var(--color-text-tertiary)" }}
-                                  onMouseEnter={(e) =>
-                                    ((e.currentTarget as HTMLButtonElement).style.color =
-                                      "var(--color-accent)")
-                                  }
-                                  onMouseLeave={(e) =>
-                                    ((e.currentTarget as HTMLButtonElement).style.color =
-                                      "var(--color-text-tertiary)")
-                                  }
                                 >
-                                  <ExternalLink size={13} /> Edit
+                                  <Download size={13} /> Download
                                 </button>
                               </>
                             )}
@@ -977,6 +1050,71 @@ export function DataSourcesPage() {
               </button>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={downloading !== null}
+        onOpenChange={(open) => !open && !downloadBusy && setDownloading(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Download {downloading?.original_filename}</DialogTitle>
+          </DialogHeader>
+          <form className="grid gap-4" onSubmit={handleDownload}>
+            <label className="grid gap-2">
+              Format
+              <select
+                className="desktop-field p-2"
+                value={downloadFormat}
+                onChange={(event) => {
+                  setDownloadFormat(event.target.value as SourceFormat);
+                  setDownloadSheet("");
+                }}
+              >
+                <option value="original">
+                  {/\.csv$/i.test(downloading?.original_filename ?? "")
+                    ? "Original CSV"
+                    : "Original uploaded file"}
+                </option>
+                {/\.csv$/i.test(downloading?.original_filename ?? "") ? (
+                  <option value="xlsx">Excel (.xlsx)</option>
+                ) : (
+                  <>
+                    <option value="current">Current Excel version</option>
+                    <option value="csv">CSV</option>
+                  </>
+                )}
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            {(downloadFormat === "csv" || downloadFormat === "json") &&
+              (downloading?.sheets.length ?? 0) > 1 && (
+                <label className="grid gap-2">
+                  Sheet
+                  <select
+                    className="desktop-field p-2"
+                    required
+                    value={downloadSheet}
+                    onChange={(event) => setDownloadSheet(event.target.value)}
+                  >
+                    <option value="">Select a sheet</option>
+                    {downloading?.sheets.map((sheet) => (
+                      <option key={sheet.id} value={sheet.id}>
+                        {sheet.sheet_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            <button
+              type="submit"
+              className="desktop-list-action justify-self-start"
+              disabled={downloadBusy}
+            >
+              {downloadBusy ? "Preparing…" : "Download file"}
+            </button>
+          </form>
         </DialogContent>
       </Dialog>
 

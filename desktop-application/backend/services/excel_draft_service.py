@@ -16,12 +16,12 @@ from schemas.excel_editor_schemas import DraftVersion, OpenDraftResponse, SheetD
 from services.duckdb_service import get_connection
 from services.excel_editor_service import (
     EditorError,
-    _backup_dir_path,
     _editable_file,
     _publish,
     _sheet_values,
     _temporary_workbook,
     _workbook_sheet,
+    get_file_version,
     read_editor_workbook,
     workbook_lock,
     write_manual_changes,
@@ -67,7 +67,11 @@ def _stamp(path: Path) -> str:
 def _draft(file_id: str, filename: str, saved: Path) -> Draft:
     folder = workbook_draft_dir(file_id)
     base = _stamp(saved)
-    existing = next((path for path in folder.glob("draft-*.xlsx") if path.is_file()), None)
+    existing = max(
+        (path for path in folder.glob("draft-*.xlsx") if path.is_file()),
+        key=lambda path: path.stat().st_mtime_ns,
+        default=None,
+    )
     return Draft(
         filename, saved, base, existing or (folder / f"draft-{base}.xlsx"), existing is not None
     )
@@ -166,7 +170,8 @@ def save_draft(file_id: str, revision: str) -> DraftVersion:
     with _locked_draft(file_id, revision) as (conn, state):
         if not state.exists:
             return state.version()
-        if state.path.stem != f"draft-{state.base}":
+        base, _, version = state.path.stem.partition("-v")
+        if base != f"draft-{state.base}":
             raise EditorError(
                 409,
                 "The saved workbook changed after this draft began. Download the draft before discarding it.",
@@ -187,9 +192,11 @@ def save_draft(file_id: str, revision: str) -> DraftVersion:
                 file_id,
                 state.saved,
                 lambda staged: shutil.copy2(state.path, staged),
-                sheets=edited_sheets or sheets,
-                operation_type="draft_save",
-                rows_affected=0,
+                sheets=sheets
+                if version
+                or before.get("xl/sharedStrings.xml") != after.get("xl/sharedStrings.xml")
+                else edited_sheets or sheets,
+                restored_from=int(version) if version else None,
             )
         state.path.unlink(missing_ok=True)
         return DraftVersion(revision=f"saved-{_stamp(state.saved)}", hasDraft=False, saved=changed)
@@ -206,16 +213,12 @@ def discard_draft(file_id: str, revision: str) -> DraftVersion:
 def restore_draft(file_id: str, revision: str, history_id: str) -> DraftVersion:
     """Replace the draft with a saved historical revision without publishing it."""
     with _locked_draft(file_id, revision) as (conn, state):
-        row = conn.execute(
-            "SELECT backup_path FROM edit_history WHERE excel_file_id = ? AND id = ?",
+        _, backup = get_file_version(conn, file_id, history_id)
+        version = conn.execute(
+            "SELECT version FROM source_versions WHERE excel_file_id = ? AND id = ?",
             [file_id, history_id],
-        ).fetchone()
-        if row is None:
-            raise EditorError(404, "Backup file not found for this history entry")
-        backup = _backup_dir_path(row[0])
-        if not backup.is_file():
-            raise EditorError(404, "Backup file not found")
-        target = state.path.with_name(f"draft-{state.base}.xlsx")
+        ).fetchone()[0]
+        target = state.path.with_name(f"draft-{state.base}-v{version}.xlsx")
         replacement = Draft(state.filename, state.saved, state.base, target, False)
         result = _write_draft(replacement, lambda staged: shutil.copy2(backup, staged))
         if state.exists and target != state.path:

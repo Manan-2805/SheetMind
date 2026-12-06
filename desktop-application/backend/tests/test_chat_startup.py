@@ -23,13 +23,15 @@ class ChatStartupTests(IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, SHEETMIND_DATA_DIR=directory))
         self.addCleanup(close_connection, "default")
         with get_connection() as conn:
-            conn.execute("CREATE TABLE file_sales (region VARCHAR, quantity INTEGER)")
+            conn.execute(
+                "CREATE TABLE file_sales AS SELECT * FROM (VALUES ('North', 3), ('South', 9), ('North', 5), ('South', 13)) t(region,quantity)"
+            )
             conn.execute("COMMENT ON COLUMN file_sales.quantity IS 'Units shipped'")
             conn.execute(
                 "INSERT INTO excel_files (id, original_filename, stored_path, uploaded_at) VALUES ('demo', 'Sales.xlsx', 'unused', now())"
             )
             conn.execute(
-                "INSERT INTO excel_sheets (id, excel_file_id, sheet_name, table_name, imported_at) VALUES ('sheet-demo', 'demo', 'Orders', 'file_sales', now())"
+                "INSERT INTO excel_sheets (id, excel_file_id, sheet_name, table_name, imported_at, row_count) VALUES ('sheet-demo', 'demo', 'Orders', 'file_sales', now(), 4)"
             )
 
     async def test_schema_fallback_and_cached_scope(self):
@@ -38,7 +40,13 @@ class ChatStartupTests(IsolatedAsyncioTestCase):
         initial = await get_suggestions(["sheet-demo"], False)
         self.assertTrue(any("quantity" in item.text for item in initial.suggestions))
         self.assertFalse(initial.needs_refresh)
-        merge_settings(UpdateSettingsRequest(llm_provider="ollama", ollama={"model": "fixture"}))
+        merge_settings(
+            UpdateSettingsRequest(
+                llm_provider="openai",
+                openai={"model": "fixture", "api_key": "test-only"},
+                allow_hosted_suggestions=True,
+            )
+        )
         generated = ChatSuggestion(text="Compare quantities by region", sheet_ids=["sheet-demo"])
         with patch("services.chat_suggestions._generate", return_value=[generated]) as generate:
             ready = await get_suggestions(["sheet-demo"], True)
@@ -50,7 +58,13 @@ class ChatStartupTests(IsolatedAsyncioTestCase):
 
     async def test_interactive_work_cancels_model_suggestions(self):
         """An interactive chat can start while a starter request is awaiting the model."""
-        merge_settings(UpdateSettingsRequest(llm_provider="ollama", ollama={"model": "fixture"}))
+        merge_settings(
+            UpdateSettingsRequest(
+                llm_provider="openai",
+                openai={"model": "fixture", "api_key": "test-only"},
+                allow_hosted_suggestions=True,
+            )
+        )
         started = asyncio.Event()
         stopped = asyncio.Event()
 
@@ -93,7 +107,13 @@ class ChatStartupTests(IsolatedAsyncioTestCase):
     async def test_offline_model_is_not_called_again_on_immediate_navigation(self):
         """Back off failed background calls while leaving schema suggestions available."""
         self.enterContext(patch("services.chat_suggestions._attempts", OrderedDict()))
-        merge_settings(UpdateSettingsRequest(llm_provider="ollama", ollama={"model": "fixture"}))
+        merge_settings(
+            UpdateSettingsRequest(
+                llm_provider="openai",
+                openai={"model": "fixture", "api_key": "test-only"},
+                allow_hosted_suggestions=True,
+            )
+        )
         with patch("services.chat_suggestions._generate", side_effect=TimeoutError) as generate:
             self.assertTrue((await get_suggestions(["sheet-demo"], True)).suggestions)
             fallback = await get_suggestions(["sheet-demo"], True)

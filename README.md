@@ -1,6 +1,6 @@
 # SheetMind
 
-SheetMind helps you explore spreadsheets with natural-language queries, build dashboards, and edit Excel workbooks. The desktop app imports Excel and CSV files into a local DuckDB workspace. It uses a model you configure in **Settings**, such as Ollama on your machine or an OpenAI-compatible API.
+SheetMind helps you explore spreadsheets with natural-language queries, pin refreshed dashboards, and edit versioned Excel workbooks. The desktop app imports Excel and CSV files into a local DuckDB workspace. It uses a model you configure in **Settings**, such as Ollama on your machine or an OpenAI-compatible API.
 
 - **Desktop** bundles Electron, React, and a local FastAPI service. Profiles, workbook drafts, dashboards, and query history are stored on the device.
 - **Web** provides the product site, documentation, and desktop downloads. Its FastAPI service uses PostgreSQL and Alembic.
@@ -28,7 +28,7 @@ make desktop-setup
 make desktop
 ```
 
-Use `make desktop-api` and `make desktop-ui` to run the desktop API and browser renderer separately. `make desktop-preview` starts a Docker preview on port 4173. `make desktop-test-data` generates sample workbooks and manual test instructions.
+Use `make desktop-api` and `make desktop-ui` to run the desktop API and browser renderer separately. `make desktop-preview` starts a Docker preview on port 4173. `make desktop-test-data` generates seeded Excel and CSV inputs. See the [testing guide](docs/TESTING.md) for reproducible datasets, analytical checks, and the full demonstration.
 
 For the web stack, install Docker with the Compose plugin, copy `web-application/.env.example` to `web-application/.env`, and fill in local configuration. Then run:
 

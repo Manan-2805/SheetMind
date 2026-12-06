@@ -1,10 +1,10 @@
-import { RefreshCw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { clearChatHistory, deleteAllFiles, getSettings, updateSettings } from "@/api/settingsApi";
+import { clearChatHistory, deleteAllFiles, getSettings } from "@/api/settingsApi";
 import { ChatInstructionsSettings } from "@/components/settings/ChatInstructionsSettings";
 import { ModelSettings } from "@/components/settings/ModelSettings";
 import { useAppDialog } from "@/hooks/useAppDialog";
+import { useSettingsAutosave } from "@/hooks/useSettingsAutosave";
 import { useTheme } from "@/hooks/useTheme";
 import { useToast } from "@/hooks/useToast";
 import type { Settings, Theme } from "@/types/Settings";
@@ -67,12 +67,12 @@ export function SettingsPage() {
   const { addToast } = useToast();
   const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [resultRowLimit, setResultRowLimit] = useState(500);
+  const [resultRowLimit, setResultRowLimit] = useState("500");
   const [autoSqlRetry, setAutoSqlRetry] = useState(true);
-  const [autoSqlRetryMax, setAutoSqlRetryMax] = useState(3);
+  const [autoSqlRetryMax, setAutoSqlRetryMax] = useState("3");
   const [autoChartDisplay, setAutoChartDisplay] = useState(false);
   const [allowHostedSuggestions, setAllowHostedSuggestions] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const autosave = useSettingsAutosave();
 
   useEffect(() => {
     const request = new AbortController();
@@ -80,9 +80,9 @@ export function SettingsPage() {
       .then((saved) => {
         if (request.signal.aborted) return;
         setSettings(saved);
-        setResultRowLimit(saved.result_row_limit);
+        setResultRowLimit(String(saved.result_row_limit));
         setAutoSqlRetry(saved.auto_sql_retry);
-        setAutoSqlRetryMax(saved.auto_sql_retry_max);
+        setAutoSqlRetryMax(String(saved.auto_sql_retry_max));
         setAutoChartDisplay(saved.auto_chart_display);
         setAllowHostedSuggestions(saved.allow_hosted_suggestions);
       })
@@ -93,28 +93,16 @@ export function SettingsPage() {
     return () => request.abort();
   }, [addToast]);
 
-  const handleSaveAll = async () => {
-    setIsSaving(true);
-    try {
-      const saved = await updateSettings({
-        theme,
-        result_row_limit: resultRowLimit,
-        auto_sql_retry: autoSqlRetry,
-        auto_sql_retry_max: autoSqlRetryMax,
-        auto_chart_display: autoChartDisplay,
-        allow_hosted_suggestions: allowHostedSuggestions,
-      });
-      setSettings(saved);
-      addToast({
-        type: "success",
-        title: "Settings Saved",
-        description: "Appearance and query preferences saved.",
-      });
-    } catch (err: unknown) {
-      const e = err as { message?: string };
-      addToast({ type: "error", title: "Save Failed", description: e.message });
-    } finally {
-      setIsSaving(false);
+  const changeNumber = (
+    input: HTMLInputElement,
+    field: "result_row_limit" | "auto_sql_retry_max",
+    setDraft: (value: string) => void
+  ) => {
+    setDraft(input.value);
+    if (input.validity.valid && input.value !== "" && Number.isInteger(input.valueAsNumber)) {
+      autosave.queue({ [field]: input.valueAsNumber }, true);
+    } else {
+      autosave.cancel(field);
     }
   };
 
@@ -132,20 +120,26 @@ export function SettingsPage() {
             Configure your application preferences and AI providers.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSaveAll}
-          disabled={isSaving}
-          className="flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold transition-all active:scale-[0.98]"
-          style={{
-            backgroundColor: "var(--color-accent)",
-            color: "#fff",
-            opacity: isSaving ? 0.7 : 1,
-          }}
-        >
-          {isSaving ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
-          {isSaving ? "Saving..." : "Save All Changes"}
-        </button>
+        {autosave.status !== "idle" && (
+          <div className="flex items-center gap-2 text-ui-label text-text-secondary">
+            <output>
+              {autosave.status === "saving"
+                ? "Saving…"
+                : autosave.status === "saved"
+                  ? "Saved"
+                  : "Save failed"}
+            </output>
+            {autosave.status === "failed" && (
+              <button
+                type="button"
+                className="desktop-list-action"
+                onClick={() => void autosave.flush()}
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-8 sm:py-8 scrollbar-thin">
@@ -177,7 +171,10 @@ export function SettingsPage() {
                     <button
                       type="button"
                       key={t}
-                      onClick={() => setTheme(t)}
+                      onClick={() => {
+                        setTheme(t);
+                        autosave.queue({ theme: t });
+                      }}
                       aria-pressed={theme === t}
                       className="rounded-lg px-4 py-1.5 text-xs font-medium capitalize transition-all"
                       style={{
@@ -205,7 +202,12 @@ export function SettingsPage() {
             <input
               type="checkbox"
               checked={allowHostedSuggestions}
-              onChange={(event) => setAllowHostedSuggestions(event.target.checked)}
+              disabled={!settings}
+              onChange={(event) => {
+                const value = event.target.checked;
+                setAllowHostedSuggestions(value);
+                autosave.queue({ allow_hosted_suggestions: value });
+              }}
             />
             <span>
               Allow hosted models to generate background suggestions using selected schemas and
@@ -247,10 +249,18 @@ export function SettingsPage() {
                 <input
                   type="number"
                   id="query-row-limit"
-                  min="10"
+                  min="1"
                   max="5000"
                   value={resultRowLimit}
-                  onChange={(e) => setResultRowLimit(parseInt(e.target.value, 10) || 500)}
+                  required
+                  disabled={!settings}
+                  onChange={(event) =>
+                    changeNumber(event.currentTarget, "result_row_limit", setResultRowLimit)
+                  }
+                  onBlur={() => void autosave.flush()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
                   className="desktop-field w-20 shrink-0 text-center text-body"
                   style={{
                     backgroundColor: "var(--color-bg-hover)",
@@ -281,8 +291,13 @@ export function SettingsPage() {
                     type="checkbox"
                     aria-label="Auto SQL Error Retry"
                     checked={autoSqlRetry}
-                    onChange={(e) => setAutoSqlRetry(e.target.checked)}
-                    className="peer sr-only"
+                    disabled={!settings}
+                    onChange={(event) => {
+                      const value = event.target.checked;
+                      setAutoSqlRetry(value);
+                      autosave.queue({ auto_sql_retry: value });
+                    }}
+                    className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
                   />
                   <div
                     className="peer h-6 w-11 rounded-full bg-gray-600 after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--material-focus)]"
@@ -318,7 +333,15 @@ export function SettingsPage() {
                     min="1"
                     max="10"
                     value={autoSqlRetryMax}
-                    onChange={(e) => setAutoSqlRetryMax(parseInt(e.target.value, 10) || 3)}
+                    required
+                    disabled={!settings}
+                    onChange={(event) =>
+                      changeNumber(event.currentTarget, "auto_sql_retry_max", setAutoSqlRetryMax)
+                    }
+                    onBlur={() => void autosave.flush()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
                     className="desktop-field w-16 shrink-0 text-center text-body"
                     style={{
                       backgroundColor: "var(--color-bg-hover)",
@@ -347,8 +370,13 @@ export function SettingsPage() {
                     type="checkbox"
                     aria-label="Auto-Generate Charts"
                     checked={autoChartDisplay}
-                    onChange={(e) => setAutoChartDisplay(e.target.checked)}
-                    className="peer sr-only"
+                    disabled={!settings}
+                    onChange={(event) => {
+                      const value = event.target.checked;
+                      setAutoChartDisplay(value);
+                      autosave.queue({ auto_chart_display: value });
+                    }}
+                    className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
                   />
                   <div
                     className="peer h-6 w-11 rounded-full bg-gray-600 after:absolute after:top-[2px] after:left-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--material-focus)]"

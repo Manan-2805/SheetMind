@@ -11,16 +11,6 @@ interface ChatEmptyStateProps {
   isComposing: boolean;
 }
 
-function choose(pool: ChatSuggestion[]) {
-  const options = [...pool];
-  const selection = [];
-  while (selection.length < 3 && options.length) {
-    const index = Math.floor(Math.random() * options.length);
-    selection.push(options.splice(index, 1)[0]);
-  }
-  return selection;
-}
-
 export function ChatEmptyState({
   onSuggestion,
   sheetIds,
@@ -54,7 +44,7 @@ export function ChatEmptyState({
           current?.key === sourceKey &&
           (current.revision === revision || interacting.current || composing.current)
             ? current
-            : { key: sourceKey, revision, suggestions: choose(suggestions) }
+            : { key: sourceKey, revision, suggestions: suggestions.slice(0, 3) }
         );
       }
     };
@@ -88,7 +78,7 @@ export function ChatEmptyState({
       <img src={logo} alt="" className="mb-4 size-12 shrink-0 rounded-sm shadow-sm" />
       <h1 className="text-page-heading mb-1 text-center text-primary">SheetMind</h1>
       <p className="mb-10 max-w-sm text-center text-body text-text-secondary">
-        Ask questions about your Excel data in plain English.
+        Ask questions about your spreadsheet data in plain English.
       </p>
       <div
         className="flex w-full max-w-lg flex-col gap-2"

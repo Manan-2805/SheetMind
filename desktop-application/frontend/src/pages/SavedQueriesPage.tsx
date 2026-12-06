@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import {
   deleteSavedQuery,
@@ -20,6 +21,7 @@ import {
   searchSavedQueries,
   toggleFavorite,
 } from "@/api/savedQueriesApi";
+import { PinDashboardDialog } from "@/components/dashboard/PinDashboardDialog";
 import { ExcelPreviewGrid } from "@/components/ExcelPreviewGrid";
 import { QueryResultPanel } from "@/components/QueryResultPanel";
 import { SkeletonQueryCard } from "@/components/skeletons/SkeletonQueryCard";
@@ -38,16 +40,18 @@ interface RunResult {
 }
 
 export function SavedQueriesPage() {
+  const [params] = useSearchParams();
   const { confirmAction } = useAppDialog();
   const { addToast } = useToast();
   const [queries, setQueries] = useState<SavedQuery[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
+  const [searchText, setSearchText] = useState(params.get("query") ?? "");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState("");
+  const [pinQuery, setPinQuery] = useState<SavedQuery | null>(null);
   const [activeResult, setActiveResult] = useState<RunResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -170,7 +174,7 @@ export function SavedQueriesPage() {
       addToast({
         type: "success",
         title: "Exported",
-        description: "Excel file saved to artifacts",
+        description: "Excel file saved to Exports",
       });
     } catch (err: unknown) {
       const e = err as { message?: string };
@@ -401,6 +405,13 @@ export function SavedQueriesPage() {
                           <span>{formatAbsoluteDateTime(query.last_used_at)}</span>
                         </div>
                         <div className="desktop-list-actions">
+                          <button
+                            type="button"
+                            className="desktop-list-action"
+                            onClick={() => setPinQuery(query)}
+                          >
+                            Pin to dashboard
+                          </button>
                           {!isEditing && (
                             <button
                               type="button"
@@ -627,12 +638,21 @@ export function SavedQueriesPage() {
         )}
       </div>
 
+      {pinQuery && (
+        <PinDashboardDialog
+          title={pinQuery.label}
+          origin={{ saved_query_id: pinQuery.id }}
+          result={activeResult?.id === pinQuery.id ? activeResult.result : undefined}
+          onClose={() => setPinQuery(null)}
+        />
+      )}
       <QueryResultPanel
         open={chartModalOpen}
         onClose={() => setChartModalOpen(false)}
         title={activeResult?.label ?? ""}
         subtitle={activeResult?.nl_query}
         result={activeResult?.result ?? null}
+        origin={{ query_id: activeResult?.id }}
         onExport={handleExport}
         exporting={isExporting}
         exportLabel="Export to Excel"

@@ -1,14 +1,5 @@
 import ImagePlaceholder from '@/components/docs/ImagePlaceholder';
-import {
-  Callout,
-  DocCode,
-  DocH1,
-  DocH2,
-  DocH3,
-  DocLi,
-  DocP,
-  DocUl,
-} from '@/components/docs/MDXComponents';
+import { Callout, DocH1, DocH2, DocH3, DocLi, DocP, DocUl } from '@/components/docs/MDXComponents';
 
 export default function ChatOverviewPage() {
   return (
@@ -16,7 +7,7 @@ export default function ChatOverviewPage() {
       <DocH1>Chat Page</DocH1>
       <DocP>
         The Chat page is where you interact with your Excel data using natural language. Type a
-        question, reference one or more files, and SheetMind generates SQL, executes it, and
+        question, select the permitted sheets, and SheetMind generates SQL, executes it, and
         displays results in a sortable table with export options.
       </DocP>
       <ImagePlaceholder label="Chat Page — Full Interface" />
@@ -24,13 +15,19 @@ export default function ChatOverviewPage() {
       <DocP>
         The Chat page has a clean two-panel layout. The main area displays your conversation history
         with alternating user messages and AI responses. At the bottom, the input bar allows you to
-        type questions and reference files using the <DocCode>#</DocCode> autocomplete.
+        type a question and select the worksheets it can use in Sources.
       </DocP>
       <DocH2>Empty State</DocH2>
       <DocP>
         When you first open the Chat page with no messages, you see a welcome message and a set of
-        suggestion chips. These chips are pre-written example questions that demonstrate common
-        query patterns. Click any chip to populate the input bar with that question.
+        suggestions based on the sheets you select. Click any chip to populate the input bar with
+        that question.
+      </DocP>
+      <DocH2>Conversation history</DocH2>
+      <DocP>
+        Recent questions and their responses load in groups of eight. Scroll up or select Load older
+        messages for previous turns. Use the question dots to jump directly to a question, or search
+        History across conversations.
       </DocP>
       <DocH2>Message Types</DocH2>
       <DocUl>
@@ -51,9 +48,8 @@ export default function ChatOverviewPage() {
       <DocP>When you submit a question, SheetMind follows this pipeline:</DocP>
       <DocH3>1. File Resolution</DocH3>
       <DocP>
-        SheetMind identifies which files and sheets you referenced using <DocCode>#</DocCode>{' '}
-        mentions. It retrieves the schema (column names, types, row counts) for each referenced
-        sheet.
+        SheetMind uses the worksheets you explicitly select in Sources. It retrieves the selected
+        sheets’ schemas for analysis.
       </DocP>
       <DocH3>2. Prompt Construction</DocH3>
       <DocP>
@@ -76,8 +72,8 @@ export default function ChatOverviewPage() {
         badge, and the action bar below for exporting, charting, or saving.
       </DocP>
       <Callout type="tip">
-        For best results, be specific in your questions and always use <DocCode>#</DocCode> to
-        reference the exact file and sheet you want to query.
+        For best results, be specific in your questions and use Sources to reference the exact file
+        and sheet you want to query.
       </Callout>
     </div>
   );

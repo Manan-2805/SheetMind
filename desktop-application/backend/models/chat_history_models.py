@@ -2,8 +2,10 @@
 
 from models.chat_models import get_messages
 from schemas.chat_schemas import (
+    ChatContextUsage,
     ChatMessagePage,
     ChatQuestionMatch,
+    ChatQuestionPreview,
     ChatSearchResponse,
     ChatSessionResponse,
 )
@@ -25,6 +27,11 @@ def get_message_page(
 ) -> ChatMessagePage:
     """Fetch the latest turns, one older page, or a window containing a searched question."""
     with get_connection() as conn:
+        session = conn.execute(
+            "SELECT last_context_json FROM chat_sessions WHERE id = ?", [session_id]
+        ).fetchone()
+        if session is None:
+            raise LookupError("Chat session not found.")
         bound = before or focus
         if bound:
             anchor = conn.execute(
@@ -51,9 +58,24 @@ def get_message_page(
         )
         page = rows[:limit]
         messages = get_messages(session_id, [row[0] for row in page], conn=conn)
+        questions = []
+        last_usage = None
+        if before is None:
+            questions = [
+                ChatQuestionPreview(id=message_id, content=content, created_at=date)
+                for message_id, content, date in conn.execute(
+                    """SELECT id, left(content, 160), created_at FROM chat_messages
+                    WHERE session_id = ? AND role = 'user' ORDER BY created_at, id""",
+                    [session_id],
+                ).fetchall()
+            ]
+            if session[0]:
+                last_usage = ChatContextUsage.model_validate_json(session[0])
     return ChatMessagePage(
         messages=messages,
         previous_cursor=page[-1][0] if len(rows) > limit else None,
+        questions=questions,
+        last_context=last_usage,
         has_newer=newer,
     )
 

@@ -853,8 +853,7 @@ const extraFeatures = [
   {
     icon: Files,
     name: 'Multi-File Support',
-    description:
-      'Reference multiple Excel files in a single query using # mentions. Join data across files naturally.',
+    description: 'Select the sheets you need in Sources and analyze related data across workbooks.',
   },
   {
     icon: Wand2,
@@ -882,9 +881,9 @@ const extraFeatures = [
   },
   {
     icon: Download,
-    name: 'Artifacts & Exports',
+    name: 'Exports',
     description:
-      'Export query results as Excel, charts as PNG or SVG — all stored locally in your artifacts folder.',
+      'Export query results as Excel, charts as PNG or SVG — all stored locally in your local Exports library.',
   },
   {
     icon: ShieldCheck,

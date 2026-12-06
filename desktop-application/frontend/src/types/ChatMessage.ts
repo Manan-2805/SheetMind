@@ -41,7 +41,7 @@ export interface ChatMessage {
   result_row_count?: number;
   result_data?: ResultTable;
   nl_summary?: string;
-  referenced_files?: string[];
+  source_sheet_ids?: string[];
   is_typing?: boolean;
   typing_status?: string;
   session_title?: string;

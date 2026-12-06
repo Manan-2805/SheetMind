@@ -2,17 +2,24 @@
 
 import os
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
-from models.chat_models import _prepare_session_schema_context, create_session
+from models.chat_models import (
+    _query_scope,
+    create_message,
+    create_session,
+    edit_user_message,
+    get_messages,
+    regenerate_response,
+)
 from models.chat_source_models import get_chat_sources, set_chat_sources
 from services.duckdb_service import close_connection, get_connection
 from services.sql_guard import run_user_query
 
 
-class WorkspaceSourceTests(TestCase):
-    """Verify explicit source choices, transient references and SQL scoping."""
+class WorkspaceSourceTests(IsolatedAsyncioTestCase):
+    """Verify explicit source choices and SQL scoping."""
 
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
@@ -41,21 +48,14 @@ class WorkspaceSourceTests(TestCase):
         self.assertEqual(set_chat_sources(first.id, ["returns"]), ["returns"])
         self.assertEqual(get_chat_sources(first.id), ["returns"])
 
-    def test_temporary_reference_does_not_carry_to_next_turn(self):
-        """Use selected sheets plus only the current message references."""
-        session = create_session(source_sheet_ids=["orders"])
-        history = [
-            {"referenced_files": ["returns.xlsx"], "sql_generated": "SELECT * FROM file_returns"}
-        ]
-        _, _, tables = _prepare_session_schema_context(
-            self.conn, [], "Continue", history, session.id
-        )
+    def test_only_explicit_sheets_are_available(self):
+        """Keep empty selections empty and reject unavailable sheets."""
+        _, tables = _query_scope(self.conn, ["orders"])
         self.assertEqual(tables, {"file_orders"})
-        _, _, tables = _prepare_session_schema_context(
-            self.conn, ["returns.xlsx"], "Check returns", history, session.id
-        )
-        self.assertEqual(tables, {"file_orders", "file_returns"})
-        self.assertEqual(get_chat_sources(session.id), ["orders"])
+        _, tables = _query_scope(self.conn, [])
+        self.assertEqual(tables, set())
+        with self.assertRaisesRegex(ValueError, "no longer available"):
+            _query_scope(self.conn, ["missing"])
 
     def test_guard_enforces_selection(self):
         """Keep an unselected imported table outside the active chat scope."""
@@ -63,3 +63,26 @@ class WorkspaceSourceTests(TestCase):
             run_user_query(
                 self.conn, "SELECT * FROM file_returns", 10, allowed_tables={"file_orders"}
             )
+
+    async def test_hash_text_and_retry_preserve_original_selection(self):
+        """Treat a hash as text and recover the captured scope after changing Sources."""
+        chat = create_session(source_sheet_ids=["orders"])
+        with patch("models.chat_models.generate_sql", return_value={"message": "Done"}) as generate:
+            first = await create_message(chat.id, "Check #returns.xlsx", ["orders"])
+            self.assertEqual(first.source_sheet_ids, ["orders"])
+            prompt = str(generate.await_args.args[0])
+            self.assertIn("Check #returns.xlsx", prompt)
+            self.assertIn("DuckDB Table Name: file_orders", prompt)
+            self.assertNotIn("DuckDB Table Name: file_returns", prompt)
+            set_chat_sources(chat.id, ["returns"])
+            again = await regenerate_response(chat.id, first.parent_user_message_id)
+            self.assertEqual(again.source_sheet_ids, ["orders"])
+            self.assertEqual(get_messages(chat.id)[0].content, "Check #returns.xlsx")
+            self.assertEqual(get_messages(chat.id)[0].source_sheet_ids, ["orders"])
+            edited = await edit_user_message(
+                chat.id, first.parent_user_message_id, "Check # inventory", ["returns"]
+            )
+            self.assertEqual(edited.source_sheet_ids, ["returns"])
+            self.conn.execute("DELETE FROM excel_sheets WHERE id = 'returns'")
+            with self.assertRaisesRegex(ValueError, "no longer available"):
+                await regenerate_response(chat.id, first.parent_user_message_id)

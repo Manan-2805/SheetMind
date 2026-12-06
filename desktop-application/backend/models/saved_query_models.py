@@ -81,7 +81,9 @@ def search(
     return result
 
 
-def create(label: str, nl_query: str, sql_query: str) -> SavedQueryResponse:
+def create(
+    label: str, nl_query: str, sql_query: str, source_sheet_ids: list[str]
+) -> SavedQueryResponse:
     """Execute the create operation."""
     conn = get_connection()
     now = _now()
@@ -89,10 +91,10 @@ def create(label: str, nl_query: str, sql_query: str) -> SavedQueryResponse:
     conn.execute(
         """
         INSERT INTO saved_queries
-        (id, label, nl_query, sql_query, created_at, last_used_at, use_count, is_favorite)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        (id, label, nl_query, sql_query, created_at, last_used_at, use_count, is_favorite, source_sheet_ids)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        [query_id, label, nl_query, sql_query, now, now, 0, False],
+        [query_id, label, nl_query, sql_query, now, now, 0, False, source_sheet_ids],
     )
     return SavedQueryResponse(
         id=query_id,

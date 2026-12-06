@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 
-from main import app, serve_chart_static
+from main import app, lifespan, serve_chart_static
 from services.duckdb_service import close_connection
 from services.storage_service import get_charts_dir, get_uploads_dir
 
@@ -22,6 +22,7 @@ class UploadTests(IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, SHEETMIND_DATA_DIR=root, MAX_UPLOAD_BYTES="32"))
         self.addCleanup(close_connection, "default")
         self.root = Path(root)
+        await self.enterAsyncContext(lifespan(app))
         self.client = await self.enterAsyncContext(
             AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1:49152")
         )

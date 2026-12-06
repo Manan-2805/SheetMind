@@ -7,27 +7,27 @@ from unittest.mock import patch
 import duckdb
 from starlette.requests import Request
 
-from models.chat_models import _prepare_schema_context, _summarize_query
+from models.chat_models import _query_scope, _summarize_query
 from routers.chat_router import _until_disconnect
 from schemas.chat_schemas import ResultColumn, ResultTable
 
 
 class ChatSchemaTests(TestCase):
-    """Use workbook names from the imported schema when no files were selected."""
+    """Use workbook names from the imported schema for selected sheets."""
 
-    def test_untagged_chat_includes_completed_sheets(self):
-        """Give the model registered SQL names for an untagged question."""
+    def test_chat_schema_includes_selected_sheets(self):
+        """Give the model registered SQL names for a selected source."""
         with duckdb.connect() as conn:
             conn.execute(
                 "CREATE TABLE excel_files AS SELECT 'generated-id' id, "
                 "'Orders.xlsx' original_filename, 'completed' status"
             )
             conn.execute(
-                "CREATE TABLE excel_sheets AS SELECT 'generated-id' excel_file_id, "
+                "CREATE TABLE excel_sheets AS SELECT 'sheet-id' id, 'generated-id' excel_file_id, "
                 "'Orders' sheet_name, 'file_orders' table_name"
             )
             conn.execute("CREATE TABLE file_orders (status VARCHAR)")
-            _, schema = _prepare_schema_context(conn, [], "Count orders by status", [])
+            schema, _ = _query_scope(conn, ["sheet-id"])
         self.assertIn("DuckDB Table Name: file_orders", schema)
         self.assertIn("status (VARCHAR)", schema)
 

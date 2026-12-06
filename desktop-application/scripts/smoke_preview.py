@@ -119,13 +119,13 @@ def smoke_test() -> None:
         session.raise_for_status()
         route = f"/api/chat/sessions/{session.json()['id']}/messages"
         result = client.post(
-            route, json={"content": "Sum the amount column", "referenced_files": ["preview.xlsx"]}
+            route, json={"content": "Sum the amount column", "source_sheet_ids": [source["sheets"][0]["id"]]}
         )
         result.raise_for_status()
         assert result.json()["result_data"]["rows"] == [{"total": 9}]
         set_model("rejected")
         failure = client.post(
-            route, json={"content": "Try again", "referenced_files": ["preview.xlsx"]}
+            route, json={"content": "Try again", "source_sheet_ids": [source["sheets"][0]["id"]]}
         )
         assert failure.status_code == 502
         reference = failure.json()["detail"].split("Reference: ")[-1]

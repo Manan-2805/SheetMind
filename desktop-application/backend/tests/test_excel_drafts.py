@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -28,12 +29,13 @@ from services.excel_draft_service import (
 )
 from services.excel_editor_service import (
     EditorError,
-    get_edit_history,
+    get_file_versions,
     open_excel_sheet,
     recover_pending_workbook_saves,
     refresh_duckdb_sheet,
 )
-from services.storage_service import get_backups_dir, get_user_dir, workbook_draft_dir
+from services.file_versions import copy_snapshot, fingerprint
+from services.storage_service import get_user_dir, get_versions_dir, workbook_draft_dir
 
 
 class ExcelDraftTests(TestCase):
@@ -59,6 +61,12 @@ class ExcelDraftTests(TestCase):
             conn.execute(
                 "INSERT INTO excel_files (id, original_filename, stored_path, uploaded_at) VALUES ('test', 'Synthetic.xlsx', ?, now())",
                 [str(self.saved)],
+            )
+            original = get_versions_dir() / "initial.xlsx"
+            copy_snapshot(self.saved, original)
+            conn.execute(
+                "INSERT INTO source_versions VALUES ('initial', 'test', 1, 'import', now(), ?, ?, NULL)",
+                [str(original), fingerprint(original)],
             )
             for title in ["Sales", "Labels"]:
                 table = f"file_{title.lower()}"
@@ -95,7 +103,7 @@ class ExcelDraftTests(TestCase):
         sync_draft("test", ai.revision, [labels], {})
         before = open_excel_sheet("test", "Sales")
         self.assertEqual(before.rows[0][1], 10)
-        self.assertEqual(get_edit_history("test"), [])
+        self.assertEqual([entry.version for entry in get_file_versions("test")], [1])
         with get_connection() as conn:
             self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (10,))
         close_connection("default")
@@ -105,7 +113,8 @@ class ExcelDraftTests(TestCase):
         saved = save_draft("test", recovered.revision)
         self.assertTrue(saved.saved)
         self.assertFalse(save_draft("test", saved.revision).saved)
-        (history,) = get_edit_history("test")
+        saved_version, history = get_file_versions("test")
+        self.assertEqual(saved_version.version, 2)
         with get_connection() as conn:
             self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (17,))
             self.assertEqual(
@@ -118,7 +127,24 @@ class ExcelDraftTests(TestCase):
         self.assertEqual(read_draft_sheet("test", "Sales").rows[0][1], 10)
         self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 17)
         self.assertFalse(discard_draft("test", restored.revision).hasDraft)
-        self.assertEqual(len(get_edit_history("test")), 1)
+        self.assertEqual(len(get_file_versions("test")), 2)
+
+    def test_parallel_publish_creates_only_one_version(self):
+        """Two simultaneous workers publishing one revision see one success and one conflict."""
+        draft = apply_draft("test", open_draft("test").revision, "Sales", self.ops)
+
+        def publish():
+            try:
+                return save_draft("test", draft.revision).saved
+            except EditorError as error:
+                return error.status_code
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            outcomes = list(workers.map(lambda _: publish(), range(2)))
+        self.assertCountEqual(outcomes, [True, 409])
+        self.assertEqual([item.version for item in get_file_versions("test")], [2, 1])
+        with get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (12,))
 
     def test_failed_publish_preserves_draft_workbook_and_database(self):
         """A failed reimport keeps both the old saved workbook and unpublished edits."""
@@ -133,13 +159,13 @@ class ExcelDraftTests(TestCase):
             save_draft("test", draft.revision)
         self.assertEqual(open_draft("test").revision, draft.revision)
         self.assertEqual(open_excel_sheet("test", "Sales").rows[0][1], 10)
-        self.assertEqual(get_edit_history("test"), [])
+        self.assertEqual([entry.version for entry in get_file_versions("test")], [1])
         with get_connection() as conn:
             self.assertEqual(conn.execute("SELECT price FROM file_sales").fetchone(), (10,))
 
     def test_recover_interrupted_workbook_publish(self):
         """Restore the previous workbook when the process stopped before its DB commit."""
-        backup = get_backups_dir() / "interrupted.xlsx"
+        backup = get_versions_dir() / "interrupted.xlsx"
         shutil.copy2(self.saved, backup)
         workbook = load_workbook(self.saved)
         workbook["Sales"]["B2"] = 999
@@ -149,7 +175,14 @@ class ExcelDraftTests(TestCase):
         folder.mkdir()
         marker = folder / "interrupted.json"
         marker.write_text(
-            json.dumps({"file_id": "test", "history_id": "uncommitted", "backup": backup.name}),
+            json.dumps(
+                {
+                    "file_id": "test",
+                    "version_id": "uncommitted",
+                    "previous": str(backup),
+                    "snapshot": str(get_versions_dir() / "partial.xlsx"),
+                }
+            ),
             encoding="utf-8",
         )
         recover_pending_workbook_saves()

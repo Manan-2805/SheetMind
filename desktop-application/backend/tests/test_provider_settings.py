@@ -11,8 +11,7 @@ from httpx import ASGITransport, AsyncClient, MockTransport, ReadTimeout, Respon
 from main import app
 from schemas.settings_schemas import OpenAISettingsSchema
 from services.duckdb_service import close_connection
-from services.llm_client import llm_clients
-from services.llm_service import _call_llm_json
+from services.llm_client import complete_openai_json, llm_clients
 
 
 class ProviderSettingsTests(IsolatedAsyncioTestCase):
@@ -112,7 +111,7 @@ class ProviderSettingsTests(IsolatedAsyncioTestCase):
                 self.assertEqual(requested, ["compatible.example"])
                 self.assertNotIn("fake-provider-key", result.text)
 
-    async def test_dashboard_uses_saved_compatible_endpoint(self):
+    async def test_structured_completion_uses_saved_compatible_endpoint(self):
         """Use the same endpoint and model in a feature that expects JSON."""
         saved = await self.client.put(
             "/api/settings",
@@ -138,8 +137,8 @@ class ProviderSettingsTests(IsolatedAsyncioTestCase):
             "services.llm_client.DefaultAsyncHttpxClient",
             side_effect=lambda **kwargs: AsyncClient(transport=MockTransport(respond), **kwargs),
         ):
-            result = await _call_llm_json(
-                type("Settings", (), {"llm_provider": "openai", "openai": config})(),
+            result = await complete_openai_json(
+                config,
                 [{"role": "user", "content": "Write a title as JSON."}],
             )
         self.assertEqual(result, {"title": "Sales"})
@@ -166,7 +165,8 @@ class ProviderSettingsTests(IsolatedAsyncioTestCase):
             self.assertLogs("sheetmind", level="ERROR") as logs,
         ):
             response = await self.client.post(
-                f"/api/chat/sessions/{session_id}/messages", json={"content": "Count the orders"}
+                f"/api/chat/sessions/{session_id}/messages",
+                json={"content": "Count the orders", "source_sheet_ids": []},
             )
         self.assertEqual(response.status_code, 502)
         self.assertIn("provider rejected the key", response.json()["detail"])
@@ -197,7 +197,7 @@ class ProviderSettingsTests(IsolatedAsyncioTestCase):
         ):
             response = await self.client.post(
                 f"/api/chat/sessions/{session.json()['id']}/messages",
-                json={"content": "Count orders"},
+                json={"content": "Count orders", "source_sheet_ids": []},
             )
         self.assertEqual(calls, 1)
         self.assertEqual(response.status_code, 504)

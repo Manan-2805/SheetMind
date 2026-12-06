@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  type ChatQuestionPreview,
   createSession,
   deleteMessageBranch,
   editMessage,
@@ -14,7 +15,7 @@ import {
 } from "@/api/chatApi";
 import { useToast } from "@/hooks/useToast";
 import { websocketService } from "@/services/websocketService";
-import type { ChatMessage, ChatSession } from "@/types/ChatMessage";
+import type { ChatContextUsage, ChatMessage, ChatSession } from "@/types/ChatMessage";
 
 const TYPING_ID = "__typing__";
 
@@ -24,6 +25,8 @@ export function useChat() {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [sourceSheetIds, setSourceSheetIds] = useState<string[] | null>(null);
+  const [questions, setQuestions] = useState<ChatQuestionPreview[]>([]);
+  const [lastContext, setLastContext] = useState<ChatContextUsage | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
   const [previousCursor, setPreviousCursor] = useState<string | null>(null);
@@ -119,6 +122,10 @@ export function useChat() {
       setPreviousCursor(null);
       setHasNewerMessages(false);
       setFocusedMessageId(focus ?? null);
+      if (activeSessionIdRef.current !== sessionId) {
+        setQuestions([]);
+        setLastContext(null);
+      }
       activeSessionIdRef.current = sessionId;
       setActiveSessionId(sessionId);
       setSourceSheetIds(null);
@@ -131,6 +138,8 @@ export function useChat() {
         ]);
         if (request.signal.aborted || activeSessionIdRef.current !== sessionId) return;
         setMessages(data.messages);
+        setQuestions(data.questions);
+        setLastContext(data.last_context);
         setPreviousCursor(data.previous_cursor);
         setHasNewerMessages(data.has_newer);
         setSourceSheetIds(sources);
@@ -200,6 +209,8 @@ export function useChat() {
     setIsLoadingMessages(false);
     setSendFailure(null);
     setMessages([]);
+    setQuestions([]);
+    setLastContext(null);
     setFollowups([]);
   }, []);
 
@@ -220,8 +231,7 @@ export function useChat() {
   const sendChatMessage = useCallback(
     async (
       content: string,
-      referencedFiles: string[] = [],
-      initialSources?: string[],
+      sheetIds: string[],
       attempt?: { sessionId: string | null; messageId: string }
     ): Promise<void> => {
       if (pendingRequest.current) return;
@@ -232,12 +242,11 @@ export function useChat() {
       const messageId = attempt?.messageId ?? `msg-${crypto.randomUUID().replaceAll("-", "")}-u`;
       let sessionId = attempt?.sessionId ?? activeSessionId;
       let isNewSession = false;
-      const retry = () =>
-        sendChatMessage(content, referencedFiles, initialSources, { sessionId, messageId });
+      const retry = () => sendChatMessage(content, sheetIds, { sessionId, messageId });
 
       if (!sessionId) {
         try {
-          const session = await createSession(controller.signal, initialSources);
+          const session = await createSession(controller.signal, sheetIds);
           setSessions((prev) => [
             {
               ...session,
@@ -248,7 +257,7 @@ export function useChat() {
           sessionId = session.id;
           activeSessionIdRef.current = sessionId;
           setActiveSessionId(sessionId);
-          setSourceSheetIds(initialSources ?? null);
+          setSourceSheetIds(sheetIds);
           isNewSession = true;
         } catch (err: unknown) {
           const e = err as { message?: string };
@@ -271,7 +280,7 @@ export function useChat() {
         role: "user",
         content,
         created_at: new Date().toISOString(),
-        referenced_files: referencedFiles,
+        source_sheet_ids: sheetIds,
       };
 
       const typingMessage: ChatMessage = {
@@ -289,19 +298,24 @@ export function useChat() {
           ? [...prev, typingMessage]
           : [...prev, userMessage, typingMessage]
       );
+      setQuestions((previous) =>
+        previous.some(({ id }) => id === messageId)
+          ? previous
+          : [
+              ...previous,
+              { id: messageId, content: content.slice(0, 160), created_at: userMessage.created_at },
+            ]
+      );
       setSqlRetryStatus(null);
       if (isNewSession) {
         navigate(`/${sessionId}`, { replace: true });
       }
 
       try {
-        if (!isNewSession && sourceSheetIds === null && initialSources !== undefined) {
-          setSourceSheetIds(await saveChatSources(sessionId, initialSources));
-        }
         const response = await sendMessage(
           sessionId,
           content,
-          referencedFiles,
+          sheetIds,
           controller.signal,
           messageId
         );
@@ -317,6 +331,7 @@ export function useChat() {
             });
           return updated.concat(response);
         });
+        if (!response.is_error && response.context_usage) setLastContext(response.context_usage);
         if (response.followups) {
           setFollowups(response.followups);
         }
@@ -346,6 +361,8 @@ export function useChat() {
         const data = await getChatMessagePage(sessionId).catch(() => null);
         if (data && activeSessionIdRef.current === sessionId) {
           setMessages(data.messages);
+          setQuestions(data.questions);
+          setLastContext(data.last_context);
           setPreviousCursor(data.previous_cursor);
           setHasNewerMessages(false);
         }
@@ -354,7 +371,7 @@ export function useChat() {
         setIsSending(false);
       }
     },
-    [activeSessionId, navigate, sourceSheetIds]
+    [activeSessionId, navigate]
   );
 
   const applyResponseTitle = useCallback(({ session_id, session_title }: ChatMessage) => {
@@ -371,7 +388,13 @@ export function useChat() {
         await deleteMessageBranch(activeSessionId, messageId);
         const msgToDelete = messages.find((m) => m.id === messageId);
         if (msgToDelete) {
-          setMessages((prev) => prev.filter((m) => m.created_at < msgToDelete.created_at));
+          const data = await getChatMessagePage(activeSessionId);
+          if (activeSessionIdRef.current !== activeSessionId) return;
+          setMessages(data.messages);
+          setQuestions(data.questions);
+          setLastContext(data.last_context);
+          setPreviousCursor(data.previous_cursor);
+          setHasNewerMessages(false);
         }
         addToast({ type: "success", title: "Deleted", description: "Message branch removed" });
       } catch (err: unknown) {
@@ -383,7 +406,7 @@ export function useChat() {
   );
 
   const editMessageHandler = useCallback(
-    async (messageId: string, content: string, referencedFiles: string[]): Promise<void> => {
+    async (messageId: string, content: string, sheetIds: string[]): Promise<void> => {
       if (!activeSessionId || pendingRequest.current) return;
       const targetMsg = messages.find((m) => m.id === messageId);
       if (!targetMsg) return;
@@ -401,13 +424,22 @@ export function useChat() {
         parent_user_message_id: messageId,
       };
 
+      setQuestions((previous) => {
+        const index = previous.findIndex(({ id }) => id === messageId);
+        return index < 0
+          ? previous
+          : [
+              ...previous.slice(0, index),
+              { id: messageId, content: content.slice(0, 160), created_at: targetMsg.created_at },
+            ];
+      });
       // Optimistically update: delete everything after targetMsg time and add typing
       setMessages((prev) => [
         ...prev.filter((m) => m.created_at < targetMsg.created_at),
         {
           ...targetMsg,
           content,
-          referenced_files: referencedFiles,
+          source_sheet_ids: sheetIds,
         },
         typingMessage,
       ]);
@@ -420,7 +452,7 @@ export function useChat() {
           activeSessionId,
           messageId,
           content,
-          referencedFiles,
+          sheetIds,
           controller.signal
         );
         setSqlRetryStatus(null);
@@ -435,6 +467,7 @@ export function useChat() {
             });
           return updated.concat(response);
         });
+        if (!response.is_error && response.context_usage) setLastContext(response.context_usage);
         if (response.followups) {
           setFollowups(response.followups);
         }
@@ -446,13 +479,15 @@ export function useChat() {
           setSendFailure({
             sessionId: activeSessionId,
             message: e.message ?? "Failed to edit",
-            retry: () => editMessageHandler(messageId, content, referencedFiles),
+            retry: () => editMessageHandler(messageId, content, sheetIds),
           });
         }
         // Re-load to sync state
         const data = await getChatMessagePage(activeSessionId).catch(() => null);
         if (data && activeSessionIdRef.current === activeSessionId) {
           setMessages(data.messages);
+          setQuestions(data.questions);
+          setLastContext(data.last_context);
           setPreviousCursor(data.previous_cursor);
           setHasNewerMessages(false);
         }
@@ -494,15 +529,14 @@ export function useChat() {
       try {
         const response = await regenerateMessage(
           activeSessionId,
-          msg.content,
-          msg.referenced_files ?? [],
+          parentId,
           reason,
           instruction,
-          controller.signal,
-          parentId
+          controller.signal
         );
         setSqlRetryStatus(null);
         setMessages((prev) => prev.filter((m) => m.id !== TYPING_ID).concat(response));
+        if (!response.is_error && response.context_usage) setLastContext(response.context_usage);
         if (response.followups) {
           setFollowups(response.followups);
         }
@@ -530,6 +564,8 @@ export function useChat() {
     sessions,
     activeSessionId,
     messages,
+    questions,
+    lastContext,
     isLoadingSessions,
     isLoadingMessages,
     hasOlderMessages: Boolean(previousCursor),

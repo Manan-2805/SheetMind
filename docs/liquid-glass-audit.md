@@ -1,5 +1,7 @@
 # SheetMind Liquid Glass audit
 
+This is the record of the original Liquid Glass rollout. The [testing guide](TESTING.md) lists the current app workflows and verification commands.
+
 The inventory assigns a material disposition to all 116 authored TSX files (52 web and 64 desktop), their route and portal states, Electron's host shell, and local preview delivery. Paths in the web and desktop sections are relative to the respective frontend's `src/`. Entries marked source-only have a material disposition and still need a rendered check for the indicated state. Generated output, third-party internals, and direct API modules are outside the visual inventory.
 
 ## Materials and renderer

@@ -13,7 +13,7 @@ export default function DataManagementPage() {
       <DocH2>Storage Overview</DocH2>
       <DocP>
         At the top of the Data Management page, a storage breakdown shows how much disk space is
-        used by each category: uploaded files (DuckDB), chat history, saved queries, artifacts, and
+        used by each category: uploaded files (DuckDB), chat history, saved queries, exports, and
         settings.
       </DocP>
       <DocH2>Clear Operations</DocH2>
@@ -27,11 +27,11 @@ export default function DataManagementPage() {
           queries
         </DocLi>
         <DocLi>
-          <strong>Clear Artifacts</strong> — Deletes all exported Excel files and chart images
+          <strong>Exports</strong> — Select generated files and delete them from the library
         </DocLi>
         <DocLi>
           <strong>Clear All Data</strong> — Removes uploaded files, chat history, saved queries,
-          dashboards, and artifacts
+          dashboards, and exports
         </DocLi>
       </DocUl>
       <DocH2>Countdown Confirmation</DocH2>

@@ -73,7 +73,7 @@ class AuditFlowTests(IsolatedAsyncioTestCase):
         message = (
             await client.post(
                 f"/api/chat/sessions/{session['id']}/messages",
-                json={"content": "Show the amounts", "referenced_files": ["audit.xlsx"]},
+                json={"content": "Show the amounts", "source_sheet_ids": [file["sheets"][0]["id"]]},
             )
         ).json()
         self.assertEqual(message["result_data"]["total_rows"], 6)
@@ -94,25 +94,87 @@ class AuditFlowTests(IsolatedAsyncioTestCase):
             "columns": sheet["columns"],
             "currentRows": sheet["rows"],
         }
+        initial = (
+            await client.get("/api/excel-editor/draft/open", params={"file_id": file_id})
+        ).json()
         preview = (
             await client.post(
                 "/api/excel-editor/mutate",
-                json={**params, "userInstruction": "Add 10 to the amounts"},
+                json={
+                    **params,
+                    "draftRevision": initial["revision"],
+                    "userInstruction": "Add 10 to the amounts",
+                },
             )
         ).json()
         self.assertEqual(preview["affectedRowCount"], 6)
+        pin = await client.post(
+            "/api/dashboards/pin",
+            json={
+                "message_id": message["id"],
+                "title": "Amounts",
+                "new_dashboard_title": "Review",
+            },
+        )
+        pin.raise_for_status()
+        board = pin.json()
+        self.assertEqual(board["widgets"][0]["result"]["rows"][0]["amount"], 1)
         applied = await client.post(
-            "/api/excel-editor/apply", json={**params, "operations": preview["operations"]}
+            "/api/excel-editor/draft/apply",
+            json={
+                "fileId": file_id,
+                "revision": initial["revision"],
+                "sheetName": sheet["sheetName"],
+                "operations": preview["operations"],
+            },
         )
         applied.raise_for_status()
+        self.assertEqual((await open_workbook())["rows"][0][1], 1)
+        published = await client.post(
+            "/api/excel-editor/draft/save",
+            json={"fileId": file_id, "revision": applied.json()["revision"]},
+        )
+        published.raise_for_status()
         self.assertEqual((await open_workbook())["rows"][0][1], 11)
+        refreshed = await client.post(f"/api/dashboards/{board['id']}/refresh")
+        refreshed.raise_for_status()
+        self.assertEqual(refreshed.json()["widgets"][0]["result"]["rows"][0]["amount"], 11)
+        widget = board["widgets"][0]["id"]
+        generated = await client.post(f"/api/dashboards/{board['id']}/widgets/{widget}/export")
+        generated.raise_for_status()
+        self.assertEqual((await client.get("/api/exports")).json()[0]["id"], generated.json()["id"])
 
+        export_id = generated.json()["id"]
+        renamed = await client.put(f"/api/exports/{export_id}", json={"title": "Reviewed totals"})
+        renamed.raise_for_status()
+        self.assertEqual(renamed.json()["filename"], "Reviewed_totals.xlsx")
+        preview_result = await client.get(f"/api/exports/{export_id}/data")
+        preview_result.raise_for_status()
+        self.assertEqual(preview_result.json()["rows"][0]["amount"], 11)
+        removed = await client.post("/api/exports/delete", json={"ids": [export_id]})
+        self.assertEqual(removed.status_code, 204)
+        self.assertEqual((await client.get("/api/exports")).json(), [])
         history = (await client.get(f"/api/excel-editor/history/{file_id}")).json()["history"]
+        self.assertEqual([entry["version"] for entry in history], [2, 1])
         restored = await client.post(
-            "/api/excel-editor/restore", json={"fileId": file_id, "historyId": history[0]["id"]}
+            "/api/excel-editor/draft/restore",
+            json={
+                "fileId": file_id,
+                "historyId": history[-1]["id"],
+                "revision": published.json()["revision"],
+            },
         )
         restored.raise_for_status()
+        self.assertEqual((await open_workbook())["rows"][0][1], 11)
+        saved = await client.post(
+            "/api/excel-editor/draft/save",
+            json={"fileId": file_id, "revision": restored.json()["revision"]},
+        )
+        saved.raise_for_status()
         self.assertEqual((await open_workbook())["rows"][0][1], 1)
+        history = (await client.get(f"/api/excel-editor/history/{file_id}")).json()["history"]
+        self.assertEqual([entry["version"] for entry in history], [3, 2, 1])
+        self.assertEqual(history[0]["restoredFrom"], 1)
         self.assertEqual(
             (await client.get("/api/data-sources", headers={"X-Username": "bob"})).json(), []
         )

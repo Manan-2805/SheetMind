@@ -183,9 +183,9 @@ class UpdateSettingsRequest(BaseModel):
     llm_provider: Literal["openai", "ollama"] | None = None
     openai: OpenAISettingsUpdate | None = None
     ollama: OllamaSettingsUpdate | None = None
-    result_row_limit: int | None = Field(default=None, ge=1)
+    result_row_limit: int | None = Field(default=None, ge=1, le=5000)
     auto_sql_retry: bool | None = None
-    auto_sql_retry_max: int | None = Field(default=None, ge=0)
+    auto_sql_retry_max: int | None = Field(default=None, ge=1, le=10)
     auto_chart_display: bool | None = None
     allow_hosted_suggestions: bool | None = None
     chat_instructions: str | None = Field(default=None, max_length=6000)

@@ -22,7 +22,6 @@ class DataSourceResponse(BaseModel):
 
     id: str
     original_filename: str
-    stored_path: str
     uploaded_at: datetime
     num_sheets: int
     file_size_bytes: int
@@ -36,16 +35,3 @@ class PreviewResponse(BaseModel):
 
     columns: list[str]
     rows: list[list[Any]]
-
-
-class AutocompleteFile(BaseModel):
-    """Schema or class representation for AutocompleteFile."""
-
-    filename: str
-    sheets: list[str]
-
-
-class AutocompleteResponse(BaseModel):
-    """Schema or class representation for AutocompleteResponse."""
-
-    files: list[AutocompleteFile]
