@@ -48,7 +48,10 @@ export default function DownloadPage() {
         </nav>
         <h1 className="text-4xl font-semibold tracking-tight">Download SheetMind</h1>
         <p className="mt-4 text-white/70">
-          <a className="text-white underline" href="https://github.com/Manan-2805/SheetMind/releases">
+          <a
+            className="text-white underline"
+            href="https://github.com/Manan-2805/SheetMind/releases"
+          >
             GitHub Releases
           </a>{' '}
           lists published installers and SHA256SUMS. Windows test installers are unsigned.
