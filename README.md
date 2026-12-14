@@ -5,9 +5,13 @@ SheetMind helps you explore spreadsheets with natural-language queries, build da
 - **Desktop** bundles Electron, React, and a local FastAPI service. Profiles, workbook drafts, dashboards, and query history are stored on the device.
 - **Web** provides the product site, documentation, and desktop downloads. Its FastAPI service uses PostgreSQL and Alembic.
 
-## Install the desktop app
+## Architecture & Tech Stack
 
-Download a test installer from a completed [GitHub Actions packaging run](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml). Published versions and their `SHA256SUMS` appear in [GitHub Releases](https://github.com/Manan-2805/SheetMind/releases).
+The Electron renderer sends requests to FastAPI on loopback. DuckDB stores each local profile’s data. The separate web service uses PostgreSQL and exposes a health endpoint behind Nginx. [Desktop development and packaging](desktop-application/README.md) · [Web stack and previews](web-application/README.md)
+
+## Quick Start / Try the Demo
+
+Open [GitHub Releases](https://github.com/Manan-2805/SheetMind/releases) for published installers and `SHA256SUMS`. Choose the matching platform from the assets. If none is listed, use the source or Docker preview below. Windows SmartScreen may warn about the unsigned installer. macOS availability depends on a separately qualified build.
 
 | Platform | Installer |
 | --- | --- |
@@ -19,7 +23,7 @@ On Linux, mark the AppImage executable with `chmod +x SheetMind-*.AppImage` and 
 
 Create a local profile on first launch. In **Settings**, select Ollama or enter the API base URL, model ID, and key for a hosted provider. Use **Test connection** before activating it. Prompts and the data needed to answer them may be sent to the configured provider.
 
-## Develop locally
+## Development
 
 Use GNU Make, Node.js 22.12 or later, and uv. Use Python 3.11 for the desktop backend and Python 3.12 for the web backend. Run Make from Git Bash or another POSIX shell on Windows.
 
@@ -41,7 +45,7 @@ Open `http://localhost:8000`. Run `make web-preview` for the website demo with n
 
 To serve local Linux and Windows installers on the website, run `make web-stage-downloads VERSION=0.1.0` after building them. The production deployment can mount the directory through `WEB_DOWNLOADS_DIR`.
 
-## Verify and package
+## Testing & Verification
 
 ```sh
 make web-setup-local
@@ -60,11 +64,11 @@ Run one of these commands on its matching OS. The output goes to `desktop-applic
 
 The [repository checks](https://github.com/Manan-2805/SheetMind/actions/workflows/desktop-checks.yml) run on pull requests and pushes to `main`.
 
-### Build or publish a version
+## Build & Release
 
 1. Open the [desktop packaging workflow](https://github.com/Manan-2805/SheetMind/actions/workflows/build-desktop.yml), select **Run workflow**, and choose `main`.
 2. Enter the version, such as `0.1.0`. Choose `desktop` for Windows x64, Linux x64, and both Docker previews, or `all` to include both macOS installers. Individual platforms are available for test builds.
-3. Leave **Publish** off to download the test artifacts from Actions within one day. Enable it to publish the verified bundle and its `SHA256SUMS` as a GitHub Release. Once the new release is available, the workflow removes the previous releases and tags it created.
+3. Leave **Publish** off to download the test artifacts from Actions within one day. Enable it to publish the verified bundle and its `SHA256SUMS` as a GitHub Release. Earlier versions remain available.
 
 ### Run the downloaded Docker previews
 
@@ -83,3 +87,14 @@ docker run --rm -p 127.0.0.1:4173:4173 sheetmind-desktop-preview:0.1.0
 ```
 
 Open `http://localhost:8000` for the product site and docs, or `http://localhost:4173` for the desktop workspace. The web preview serves static pages. Use the Compose stack for the web API and PostgreSQL.
+
+
+### Container images
+
+A successful published build tags the browser desktop preview, website frontend and web API with the release version and source SHA. The website frontend also runs as the static web preview. See the packaging run summary for immutable digests. On Linux x64, use the version shown on the release:
+
+```sh
+docker run --rm -p 127.0.0.1:4173:4173 ghcr.io/manan-2805/sheetmind-desktop-preview:0.1.0
+```
+
+The Electron installer launches the native desktop shell. The browser preview exercises the workspace through a browser. Hosted models receive prompt and selected data according to the configured provider; use synthetic spreadsheets when demonstrating. Stop a foreground preview with Ctrl-C. Keep named data volumes when stopping Compose.

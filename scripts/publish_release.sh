@@ -75,9 +75,3 @@ fi
 if [[ "$draft" == true ]]; then
   gh release edit "$tag" --repo "$repo" --draft=false --latest
 fi
-
-while IFS= read -r previous; do
-  if [[ -n "$previous" ]]; then
-    gh release delete "$previous" --repo "$repo" --cleanup-tag --yes
-  fi
-done <<< "$previous_tags"

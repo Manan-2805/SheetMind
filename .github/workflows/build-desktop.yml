@@ -13,7 +13,7 @@ on:
         default: desktop
         options: [desktop, all, linux, windows, macos-arm64, macos-x64]
       publish:
-        description: Publish the verified bundle and replace the previous SheetMind release
+        description: Publish the verified bundle and retain previous versions
         type: boolean
         default: false
 
@@ -126,6 +126,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -135,9 +136,29 @@ jobs:
           pattern: sheetmind-*
           merge-multiple: true
           path: release-files
+      - name: Qualify runtime images on the release runner
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: bash scripts/qualify_images.sh release-files
       - name: Publish the verified installers
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
           PLATFORM: ${{ inputs.platform }}
         run: bash scripts/publish_release.sh release-files
+
+      - name: Publish qualified runtime images
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for part in desktop-preview web-preview web-backend; do
+            name="ghcr.io/${GITHUB_REPOSITORY,,}-$part"
+            docker tag "sheetmind-$part:$VERSION" "$name:$GITHUB_SHA"
+            docker push "$name:$GITHUB_SHA"
+            digest=$(docker buildx imagetools inspect "$name:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+            echo "$name@$digest (linux/amd64)" >> "$GITHUB_STEP_SUMMARY"
+            docker buildx imagetools create --prefer-index=false --tag "$name:$VERSION" "$name@$digest"
+          done

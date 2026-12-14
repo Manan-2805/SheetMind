@@ -92,3 +92,7 @@
 - Set desktop build defaults to the pre-1.0 version `0.1.0` and support manual packaging on isolated one-job runners. Add a Linux runner launcher that dispatches a trusted `main` build.
 - Install runner image prerequisites noninteractively so the Docker build completes without a time-zone prompt.
 - Build versions only on manual runs from `main`. Smoke-test the installed Windows and Linux apps, export the two checked Docker previews, and keep the latest workflow-managed release after explicit publication. Use hosted runners for packaging.
+
+## 2026-12-14 · Verified distribution
+
+The download page and root guide point to durable releases and identify optional local files. Desktop and web guides distinguish native startup from browser previews. Packaging retains older releases. The release runner loads the tested previews, builds the web API, scans the images for secrets and checks the production Compose path before publishing version and source tags.
