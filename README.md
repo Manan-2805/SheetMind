@@ -89,12 +89,12 @@ docker run --rm -p 127.0.0.1:4173:4173 sheetmind-desktop-preview:0.1.0
 Open `http://localhost:8000` for the product site and docs, or `http://localhost:4173` for the desktop workspace. The web preview serves static pages. Use the Compose stack for the web API and PostgreSQL.
 
 
-### Container images
+## Configuration & Security
 
-A successful published build tags the browser desktop preview, website frontend and web API with the release version and source SHA. The website frontend also runs as the static web preview. See the packaging run summary for immutable digests. On Linux x64, use the version shown on the release:
+Electron starts the local API and DuckDB workspace. The browser preview runs the workspace in a browser. Hosted models receive the prompt and selected data according to the configured provider. Use synthetic spreadsheets for demonstrations. Stop a foreground preview with Ctrl-C. Keep named volumes when stopping Compose.
 
-```sh
-docker run --rm -p 127.0.0.1:4173:4173 ghcr.io/manan-2805/sheetmind-desktop-preview:0.1.0
-```
+## Limitations & Deployment Scope
 
-The Electron installer launches the native desktop shell. The browser preview exercises the workspace through a browser. Hosted models receive prompt and selected data according to the configured provider; use synthetic spreadsheets when demonstrating. Stop a foreground preview with Ctrl-C. Keep named data volumes when stopping Compose.
+Version 0.1.0 includes Windows and Linux x64 installers and both Linux AMD64 preview archives. Use the GitHub Release archives for container demos. The GHCR publication step reported a registry permission error for this release. The web API is available from source with PostgreSQL. macOS needs a separate build and smoke check.
+
+[Release assets and checksums](https://github.com/Manan-2805/SheetMind/releases/tag/v0.1.0) · [Desktop guide](desktop-application/README.md) · [Web guide](web-application/README.md)
